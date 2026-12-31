@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { footprint, footprintCells, placementCenter, rotToRadians } from "../world/grid.js";
+import { footprint, footprintCells, placementCenter, rotToRadians } from "../core/world/grid.js";
 import { BUBBLE_SIZE, BUBBLE_TEXT, createBubble } from "./bubbles.js";
 import { COLORS, mat, setFaded } from "./materials.js";
 import { createPersonMesh } from "./people.js";

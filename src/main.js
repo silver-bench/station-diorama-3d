@@ -1,20 +1,20 @@
-import { createAdvisor } from "./advisor/advisor.js";
-import { CONFIG } from "./config.js";
-import { AudioPlayer } from "./core/audio.js";
+import { createAdvisor } from "./core/advisor/advisor.js";
+import { CONFIG } from "./core/config.js";
+import { AudioPlayer } from "./audio/audio.js";
 import { EventBus } from "./core/events.js";
 import { SaveStore } from "./core/save.js";
 import { CameraRig } from "./render/cameraRig.js";
 import { PartLibrary } from "./render/partLibrary.js";
 import { PlacementPreview, StationView } from "./render/stationView.js";
 import { createGridLines, createWorld } from "./render/world.js";
-import { Progress } from "./sim/progress.js";
-import { Simulation } from "./sim/simulation.js";
+import { Progress } from "./core/sim/progress.js";
+import { Simulation } from "./core/sim/simulation.js";
 import { PointerInput, hitLevel } from "./ui/input.js";
 import { REASONS } from "./ui/texts.js";
 import { UI } from "./ui/ui.js";
-import { Catalog } from "./world/catalog.js";
-import { Grid, footprint } from "./world/grid.js";
-import { StationMap } from "./world/stationMap.js";
+import { Catalog } from "./core/world/catalog.js";
+import { Grid, footprint } from "./core/world/grid.js";
+import { StationMap } from "./core/world/stationMap.js";
 
 async function loadJson(path) {
   const res = await fetch(path);

@@ -1,13 +1,13 @@
 // テスト共通の準備。
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { CONFIG } from "../js/config.js";
-import { EventBus } from "../js/core/events.js";
-import { Progress } from "../js/sim/progress.js";
-import { Simulation } from "../js/sim/simulation.js";
-import { Catalog } from "../js/world/catalog.js";
-import { Grid } from "../js/world/grid.js";
-import { StationMap } from "../js/world/stationMap.js";
+import { CONFIG } from "../src/core/config.js";
+import { EventBus } from "../src/core/events.js";
+import { Progress } from "../src/core/sim/progress.js";
+import { Simulation } from "../src/core/sim/simulation.js";
+import { Catalog } from "../src/core/world/catalog.js";
+import { Grid } from "../src/core/world/grid.js";
+import { StationMap } from "../src/core/world/stationMap.js";
 
 export { CONFIG, EventBus, Progress, StationMap };
 

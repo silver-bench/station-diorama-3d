@@ -1,7 +1,7 @@
 // 実行: node --test（ファイルごとに並列で走る）
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SaveStore } from "../js/core/save.js";
+import { SaveStore } from "../src/core/save.js";
 import { CONFIG, EventBus, Progress, StationMap, catalog, setup, step } from "./helpers.mjs";
 
 test("カタログに必須パーツ 12 種がある", () => {
