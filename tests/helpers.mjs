@@ -1,0 +1,62 @@
+// テスト共通の準備。
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { CONFIG } from "../js/config.js";
+import { EventBus } from "../js/core/events.js";
+import { Progress } from "../js/sim/progress.js";
+import { Simulation } from "../js/sim/simulation.js";
+import { Catalog } from "../js/world/catalog.js";
+import { Grid } from "../js/world/grid.js";
+import { StationMap } from "../js/world/stationMap.js";
+
+export { CONFIG, EventBus, Progress, StationMap };
+
+const json = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8"));
+export const catalog = new Catalog(json("../data/parts_catalog.json"));
+const preset = json("../data/preset_station.json");
+
+export function seeded(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function setup({ seed = 1, config = CONFIG } = {}) {
+  const map = new StationMap(new Grid(config.map, config.floors, config.floorHeight), catalog);
+  map.loadPreset(preset);
+  const bus = new EventBus();
+  const progress = new Progress(config, bus);
+  const sim = new Simulation({ map, progress, bus, config, random: seeded(seed) });
+  const log = { thanks: 0, worry: {}, gate: 0, dayEnd: 0 };
+  bus.on("thanks", () => log.thanks++);
+  bus.on("gate:pass", () => log.gate++);
+  bus.on("worry", (e) => (log.worry[e.kind] = (log.worry[e.kind] ?? 0) + 1));
+  bus.on("day:end", () => { log.dayEnd++; });
+  const place = (id, f, x, z, rot = 0) => {
+    const r = map.check(id, f, x, z, rot);
+    assert.ok(r.ok, `${id} を置けない: ${r.reason}`);
+    const pl = map.add(id, f, x, z, rot, 0);
+    sim.mapChanged();
+    return pl;
+  };
+  /** 乗客が床か、リンクの上にいることを毎回たしかめながら進める。 */
+  const run = (sec) => {
+    for (let t = 0; t < sec; t += 0.05) {
+      sim.update(0.05);
+      for (const p of sim.passengers.list) {
+        assert.ok(Number.isFinite(p.pos.x + p.pos.y + p.pos.z + p.heading));
+        if (["walk", "wait", "stuck", "use"].includes(p.state)) {
+          const c = map.grid.cellAt(p.pos.x, p.pos.z);
+          assert.ok(map.isFloor(p.cell.f, c.x, c.z), `${p.state} の人が床の外にいる (${c.x},${c.z})`);
+          assert.ok(!map.objectAt(p.cell.f, c.x, c.z) || map.isWalkable(p.cell.f, c.x, c.z), `${p.state} の人が物にめりこんでいる: ${JSON.stringify({ c, cell: p.cell, pos: p.pos, i: p.i, path: p.path.slice(0, 3).map((s) => [s.f, s.x, s.z, s.link?.kind]), obj: map.objectAt(p.cell.f, c.x, c.z) })}`);
+        }
+      }
+    }
+  };
+  return { map, bus, progress, sim, log, place, run };
+}
+
+export const step = (from, goals, sim, opts) => sim.nav.findPath(from, goals, opts);

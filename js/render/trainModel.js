@@ -1,0 +1,71 @@
+import * as THREE from "three";
+import { mat, textureMat } from "./materials.js";
+import { ShapeBuilder, toGroup } from "./shapeBuilder.js";
+
+const W = 1.4, BOTTOM = 0.06, HEIGHT = 2.35, DOOR_W = 0.95, DOOR_H = 1.85;
+
+/** 2 両編成のデフォルメ車両。原点は編成の中心、Y = 0 がホームの床面。 */
+export function createTrain({ cars, carLength, doorOffsets }) {
+  const root = new THREE.Group();
+  const leaves = [];
+  const silver = mat("#e3e9ed"), dark = mat("#38434d"), window_ = mat("#7fc4e8", { glow: 0.25 });
+  const total = cars * carLength;
+
+  for (let i = 0; i < cars; i++) {
+    const b = new ShapeBuilder();
+    const L = carLength - 0.16;
+    b.box(silver, L, HEIGHT, W, 0, BOTTOM, 0);
+    b.box(mat("#b9c4cc"), L - 0.2, 0.16, W - 0.24, 0, BOTTOM + HEIGHT, 0);
+    b.box(mat("#9fadb7"), 2, 0.2, 0.8, 0, BOTTOM + HEIGHT + 0.12, 0);
+    b.box(dark, L - 1, 0.34, 0.8, 0, -0.32, 0);
+    for (const x of [-L / 2 + 1.1, L / 2 - 1.1]) for (const dx of [-0.4, 0.4]) for (const z of [-0.3, 0.3]) {
+      b.add(mat("#59656f"), new THREE.CylinderGeometry(0.26, 0.26, 0.1, 16), x + dx, -0.42, z, Math.PI / 2);
+    }
+    for (const s of [-1, 1]) {
+      const z = s * (W / 2 + 0.005);
+      b.box(mat("#ff8a1f"), L, 0.14, 0.02, 0, 0.72, z).box(mat("#1f9d61"), L, 0.14, 0.02, 0, 0.58, z);
+      b.box(mat("#1f9d61"), L, 0.1, 0.02, 0, 2.2, z);
+      for (const x of [-carLength / 2 + 0.75, 0, carLength / 2 - 0.75]) b.box(window_, x ? 0.75 : 2.3, 0.72, 0.03, x, 1.12, z);
+      for (const off of doorOffsets) {
+        b.box(mat("#fff1c9", { glow: 0.5 }), DOOR_W, DOOR_H, 0.03, off, BOTTOM + 0.02, z);
+        b.box(dark, DOOR_W + 0.1, 0.06, 0.09, off, BOTTOM + DOOR_H + 0.02, z);
+      }
+    }
+    for (const end of [-1, 1]) {
+      const outer = (i === 0 && end < 0) || (i === cars - 1 && end > 0);
+      const x = end * (L / 2 + 0.01);
+      if (!outer) { b.box(dark, 0.2, 1.9, 0.8, x, BOTTOM + 0.05, 0); continue; }
+      b.box(mat("#1f9d61"), 0.05, 0.75, W - 0.06, x, BOTTOM + 0.1, 0).box(mat("#ff8a1f"), 0.055, 0.12, W - 0.06, x, 0.9, 0);
+      b.box(mat("#25465c", { glow: 0.15 }), 0.05, 0.85, W - 0.2, x, 1.16, 0);
+      const lamp = end > 0 ? mat("#fff8d6", { glow: 1 }) : mat("#ff4538", { glow: 0.8 });
+      for (const z of [-0.47, 0.47]) b.box(lamp, 0.09, 0.16, 0.24, x, 0.5, z);
+      if (end > 0) {
+        const sign = textureMat("dest", 256, 64, (g) => {
+          g.fillStyle = "#1d2a33"; g.fillRect(0, 0, 256, 64);
+          g.fillStyle = "#ffb43a"; g.font = "bold 42px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("うつのみや", 128, 34);
+        }, 0.8);
+        b.panel(sign, 0.95, 0.24, x + 0.03, 2.2, 0, Math.PI / 2);
+      }
+    }
+    const car = toGroup(b.build());
+    car.position.x = -total / 2 + carLength * (i + 0.5);
+    for (const side of [-1, 1]) for (const off of doorOffsets) for (const h of [-1, 1]) {
+      const d = new ShapeBuilder();
+      d.box(mat("#cdd6dc"), DOOR_W / 2 - 0.01, DOOR_H, 0.05).box(window_, 0.26, 0.7, 0.06, 0, 0.95, 0);
+      const leaf = toGroup(d.build());
+      leaf.position.set(off + (h * DOOR_W) / 4, BOTTOM + 0.02, side * (W / 2 + 0.045));
+      leaf.userData = { side, h, x: leaf.position.x };
+      leaves.push(leaf);
+      car.add(leaf);
+    }
+    root.add(car);
+  }
+  root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+
+  return {
+    root,
+    setDoors(open, sides) {
+      for (const l of leaves) l.position.x = l.userData.x + (sides.has(l.userData.side) ? l.userData.h * open * DOOR_W * 0.46 : 0);
+    },
+  };
+}

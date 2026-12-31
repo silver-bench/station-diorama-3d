@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>えきジオラマ</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='85' font-size='85'>🚉</text></svg>">
+<link rel="stylesheet" href="./css/style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="view" aria-label="えきの ジオラマ"></canvas>
+
+<div id="hud" hidden>
+  <div id="left">
+    <section id="status">
+      <div id="rank"></div>
+      <div class="numbers">
+        <span class="num coin"><i>🪙</i><b id="coins">0</b></span>
+        <span class="num smile"><i>😊</i><b id="smiles">0</b></span>
+      </div>
+      <div id="next"><div id="bar"><span></span></div><small id="nextText"></small></div>
+      <div id="dayLine"><b id="day"></b><span id="trainDots"></span></div>
+    </section>
+    <button id="master" type="button" aria-label="ししょうの おはなし">
+      <span class="face">👴<i>🧢</i></span>
+      <span id="masterText" role="status"></span>
+    </button>
+  </div>
+
+  <div id="right">
+    <div id="floors" class="segment" role="group" aria-label="みる かい"></div>
+    <button id="eyeBtn" class="pill" type="button">👀 おきゃくさんの め</button>
+    <div class="row">
+      <button id="homeBtn" class="pill" type="button">🎥 もどす</button>
+      <button id="muteBtn" class="pill" type="button"></button>
+      <button id="resetBtn" class="pill" type="button">🔄 さいしょから</button>
+    </div>
+  </div>
+
+  <div id="bottom">
+    <div id="toast" role="status"></div>
+    <div id="build" hidden>
+      <div id="cards"></div>
+      <button id="rotateBtn" type="button"><i>↻</i>かいてん</button>
+    </div>
+    <div id="modes" role="group" aria-label="モード">
+      <button type="button" data-mode="look"><i>👁️</i><b>みる</b><small>カメラ</small></button>
+      <button type="button" data-mode="place"><i>🔨</i><b>おく</b><small>つくる</small></button>
+      <button type="button" data-mode="erase"><i>🧽</i><b>けす</b><small>かたづけ</small></button>
+    </div>
+  </div>
+</div>
+
+<button id="eyeBack" type="button" hidden>↩ もとに もどす</button>
+
+<div id="modal" hidden><div id="card" role="dialog" aria-modal="true"></div></div>
+
+<div id="start">
+  <div class="logo">🚉</div>
+  <h1>えきジオラマ</h1>
+  <p>きみは「みならい えきちょう」。<br>みんなが えがおに なる えきを つくろう！</p>
+  <button id="startBtn" type="button" disabled>じゅんびちゅう…</button>
+</div>
+
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>

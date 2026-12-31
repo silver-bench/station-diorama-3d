@@ -1,0 +1,31 @@
+# 秘密情報（Gemini API キーなど）
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Node / ツール
+node_modules/
+npm-debug.log*
+coverage/
+dist/
+
+# Blender の自動バックアップ・一時ファイル
+*.blend1
+*.blend2
+*.blend@
+
+# 確認用の出力
+screenshots/
+renders/
+*.log
+*.tmp
+
+# OS / エディタ
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+.claude/

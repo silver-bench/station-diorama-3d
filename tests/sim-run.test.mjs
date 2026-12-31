@@ -1,0 +1,24 @@
+// 実行: node --test（ファイルごとに並列で走る）
+import test from "node:test";
+import assert from "node:assert/strict";
+import { setup } from "./helpers.mjs";
+
+test("プリセット駅が長時間とまらずに動く", () => {
+  for (let seed = 1; seed <= 6; seed++) {
+    const { sim, progress, log, run } = setup({ seed });
+    for (let day = 0; day < 6; day++) {
+      let guard = 0;
+      while (!progress.dayDone && guard++ < 60) run(5);
+      assert.ok(progress.dayDone, "1日が終わらない");
+      assert.equal(progress.stats.alighted, 30);
+      if (day) assert.ok(progress.stats.boarded >= 12, `seed ${seed} day ${day}: のった人が少ない (${progress.stats.boarded})`);
+      progress.nextDay();
+    }
+    assert.equal(log.dayEnd, 6);
+    assert.ok(log.gate > 100);
+    assert.ok(log.worry.stairs > 0 && log.worry.thirst > 0 && log.worry.rest > 0, JSON.stringify(log.worry));
+    assert.equal(log.worry.noroute, undefined);
+    assert.ok(sim.passengers.list.length < 60, `人がたまっている ${sim.passengers.list.length}`);
+    for (const p of sim.passengers.list) assert.ok(p.holdT < 40, "改札でとまっている");
+  }
+});

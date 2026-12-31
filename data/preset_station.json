@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "map": { "width": 24, "depth": 16 },
+  "comment": "x と z は [はじめ, おわり]（両端を含む）。step は並べる間隔。",
+  "fill": [
+    { "part": "rail_straight", "floor": 0, "x": [0, 23], "z": [4, 4], "rot": 0, "step": [4, 1] },
+    { "part": "platform_edge", "floor": 0, "x": [1, 20], "z": [5, 5], "rot": 2 },
+    { "part": "floor_normal", "floor": 0, "x": [1, 20], "z": [6, 9], "rot": 0 },
+    { "part": "floor_normal", "floor": 1, "x": [14, 23], "z": [5, 14], "rot": 0 },
+    { "part": "stairs_std", "floor": 0, "x": [8, 8], "z": [7, 7], "rot": 3 },
+    { "part": "ticket_gate", "floor": 1, "x": [18, 19], "z": [9, 9], "rot": 0 },
+    { "part": "station_exit", "floor": 1, "x": [18, 18], "z": [14, 14], "rot": 0 },
+    { "part": "station_sign", "floor": 0, "x": [4, 4], "z": [8, 8], "rot": 0 },
+    { "part": "fence_rail", "floor": 0, "x": [1, 20], "z": [9, 9], "rot": 0 },
+    { "part": "fence_rail", "floor": 1, "x": [14, 17], "z": [8, 8], "rot": 0 },
+    { "part": "fence_rail", "floor": 1, "x": [20, 23], "z": [8, 8], "rot": 0 },
+    { "part": "fence_rail", "floor": 1, "x": [14, 23], "z": [5, 5], "rot": 2 },
+    { "part": "fence_rail", "floor": 1, "x": [23, 23], "z": [5, 14], "rot": 1 },
+    { "part": "fence_rail", "floor": 1, "x": [14, 14], "z": [5, 6], "rot": 3 },
+    { "part": "fence_rail", "floor": 1, "x": [14, 14], "z": [9, 14], "rot": 3 },
+    { "part": "fence_rail", "floor": 1, "x": [14, 17], "z": [14, 14], "rot": 0 },
+    { "part": "fence_rail", "floor": 1, "x": [20, 23], "z": [14, 14], "rot": 0 }
+  ]
+}
