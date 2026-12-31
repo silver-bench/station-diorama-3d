@@ -17,6 +17,8 @@ dist/
 *.blend@
 
 # 確認用の出力
+tmp_shots/
+video_shots/
 screenshots/
 renders/
 *.log
