@@ -41,16 +41,16 @@ test("四角の中の床・物・てすりがまとめて消え、1回のもど�
 
 test("電車の通り道の線路は、電車がいない間もとばす。つながっていない線路は消える", () => {
   const { builder, plan, map, sim } = game();
-  builder.place(builder.single("rail_straight", 0, 0, 2, 0));
+  builder.place(builder.single("rail_straight", 0, 21, 5, 1));
   sim.mapChanged();
   const p = plan([0, 0], [23, 5]);
   assert.equal(p.kept.length, 6);
-  assert.ok(p.kept.every((pl) => pl.z === 4));
-  assert.ok(p.targets.some((pl) => pl.part === "rail_straight" && pl.z === 2));
+  assert.ok(p.kept.every((pl) => pl.z === 2));
+  assert.ok(p.targets.some((pl) => pl.part === "rail_straight" && pl.rot === 1));
   builder.eraseAll(p);
   sim.mapChanged();
   assert.equal(sim.trains.trains.length, 1, "電車はそのまま走れる");
-  assert.equal(map.floorAt(0, 3, 2), null);
+  assert.equal(map.floorAt(0, 22, 7), null);
   assert.equal(map.floorAt(0, 5, 5), null);
   assert.equal(plan([0, 4], [23, 4]).reason, "routeRail");
   assert.equal(plan([0, 12], [3, 14]).reason, "nothing");
@@ -148,7 +148,7 @@ test("古いセーブ（24×16、area なし）は、昇進していればその
     progress.load(saved.progress);
     restoreMap(map, progress, saved);
     assert.deepEqual([map.grid.width, map.grid.depth], [w, d]);
-    assert.deepEqual(map.railRows(), [{ f: 0, z: 4 }]);
+    assert.deepEqual(map.railRows(), [{ f: 0, z: 3 }]);
     const after = positions(map);
     for (const [k, c] of before) assert.deepEqual(after.get(k), c, k);
   }

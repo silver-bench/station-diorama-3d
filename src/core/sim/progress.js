@@ -1,6 +1,10 @@
-const emptyStats = () => ({ boarded: 0, alighted: 0, smiles: 0, coins: 0 });
+import { QUEST_KINDS } from "./quests.js";
 
-/** コイン・笑顔・階級・1日の集計。 */
+const emptyStats = () => ({ boarded: 0, alighted: 0, smiles: 0, coins: 0 });
+const emptyHelped = () => Object.fromEntries(QUEST_KINDS.map((k) => [k, 0]));
+const SHOPS_MAX = 2000; // こわれたセーブで、際限なく読まないため
+
+/** コイン・笑顔・階級・1日の集計（お店の売上と、たすけたお客さんもふくむ）。 */
 export class Progress {
   constructor(config, bus) {
     this.config = config;
@@ -14,8 +18,17 @@ export class Progress {
     this.rank = 0;
     this.day = 1;
     this.trains = 0;
-    this.stats = emptyStats();
+    this.helpedTotal = emptyHelped(); // これまでに たすけた回数（問題のむずかしさに使う）
+    this.goal = null; // 次の目標。"elevator" か null
+    this.clearDay();
     this.testMode = false;
+  }
+
+  clearDay() {
+    this.stats = emptyStats();
+    this.sales = new Map(); // お店の名札（shopKey）→ きょうの売上
+    this.helped = emptyHelped(); // きょう たすけた回数
+    this.closing = null; // 終電のあとの、お店ごとの収支（shopRows）
   }
 
   load(d) {
@@ -25,16 +38,28 @@ export class Progress {
     this.smiles = num(d.smiles, 0);
     this.day = Math.max(1, num(d.day, 1));
     this.trains = num(d.trains, 0);
-    this.stats = emptyStats();
+    this.clearDay();
     for (const k of Object.keys(this.stats)) this.stats[k] = num(d.stats?.[k], 0);
+    for (const k of QUEST_KINDS) {
+      this.helped[k] = num(d.helped?.[k], 0);
+      this.helpedTotal[k] = num(d.helpedTotal?.[k], 0);
+    }
+    for (const row of Array.isArray(d.sales) ? d.sales.slice(0, SHOPS_MAX) : []) {
+      if (Array.isArray(row) && typeof row[0] === "string" && num(row[1], 0)) this.sales.set(row[0], num(row[1], 0));
+    }
+    if (Array.isArray(d.closing)) {
+      this.closing = d.closing.slice(0, SHOPS_MAX).filter((r) => r && typeof r.part === "string")
+        .map((r) => ({ part: r.part, no: num(r.no, 0), floor: Number.isInteger(r.floor) ? r.floor : 0, sales: num(r.sales, 0), upkeep: num(r.upkeep, 0), profit: num(r.sales, 0) - num(r.upkeep, 0) }));
+    }
+    this.goal = d.goal === "elevator" ? d.goal : null;
     this.rank = this.rankFor(this.smiles);
   }
 
   serialize() {
-    const { smiles, day, trains, stats } = this;
+    const { smiles, day, trains, stats, helped, helpedTotal, closing, goal } = this;
     // 検証モードの 99999 は保存せず、本当の持ち数を残す。
     const coins = this.testMode ? this.realCoins : this.coins;
-    return { coins, smiles, day, trains, stats, rank: this.rankName };
+    return { coins, smiles, day, trains, stats, rank: this.rankName, sales: [...this.sales], helped, helpedTotal, closing, goal };
   }
 
   rankFor(smiles) { return this.config.ranks.findLastIndex((r) => smiles >= r.min); }
@@ -51,6 +76,23 @@ export class Progress {
     else this.coins += n;
     this.stats.coins += n;
     this.bus.emit("progress");
+  }
+
+  /** お店で買ってもらった。コインは earn() で別に足す。 */
+  sell(key, n) { if (n && !this.dayDone) this.sales.set(key, (this.sales.get(key) ?? 0) + n); }
+
+  /** 接客イベントで、お客さんを たすけた。 */
+  help(kind) {
+    this.helped[kind]++;
+    this.helpedTotal[kind]++;
+  }
+
+  /** 終電のあと、お店のじゅんびひを払う。コインが足りなければ 0 で止まり、借金にはならない。払った額を返す。 */
+  closeShops(rows) {
+    this.closing = rows;
+    const paid = this.testMode ? 0 : Math.min(this.coins, rows.reduce((sum, r) => sum + r.upkeep, 0));
+    this.adjustCoins(-paid);
+    return paid;
   }
 
   /** 購入（負）と返金（正）。レポートには含めない。 */
@@ -96,7 +138,7 @@ export class Progress {
   nextDay() {
     this.day++;
     this.trains = 0;
-    this.stats = emptyStats();
+    this.clearDay();
     this.bus.emit("progress");
   }
 }

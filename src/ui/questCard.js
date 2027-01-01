@@ -1,0 +1,126 @@
+// 接客イベントの画面の部品。問題づくりと判定は src/core/sim/quests.js が行い、ここは見せることと入力だけを受けもつ。
+import { COINS, COLORS, SHAPES, THINGS } from "../core/sim/quests.js";
+import { el, svg } from "./dom.js";
+import { QUESTS } from "./texts.js";
+
+const FACES = { normal: "🧑", elder: "👵", wheel: "🧑‍🦽" };
+const PAINT = { red: "#e8453c", blue: "#2f86e0", yellow: "#ffd02e", white: "#ffffff" };
+const LINE = { stroke: "#24323c", "stroke-width": 4, "stroke-linejoin": "round", "stroke-linecap": "round" };
+
+/** 駅のアナログ時計。短い針は、分に合わせて少しずつ進む。 */
+export function clockFace({ h, m }) {
+  const at = (deg, r) => [100 + Math.sin((deg * Math.PI) / 180) * r, 100 - Math.cos((deg * Math.PI) / 180) * r];
+  const line = (deg, r0, r1, attrs) => {
+    const [x1, y1] = at(deg, r0), [x2, y2] = at(deg, r1);
+    return svg("line", { x1, y1, x2, y2, "stroke-linecap": "round", ...attrs });
+  };
+  const face = svg("svg", { viewBox: "0 0 200 200", class: "clock", role: "img", "aria-label": "えきの とけい" },
+    svg("circle", { cx: 100, cy: 100, r: 94, fill: "#fff", stroke: "#14834e", "stroke-width": 9 }));
+  for (let i = 0; i < 60; i++) face.append(line(i * 6, i % 5 ? 84 : 80, 87, { stroke: i % 5 ? "#9aa8b1" : "#24323c", "stroke-width": i % 5 ? 1.5 : 4 }));
+  for (let i = 1; i <= 12; i++) {
+    const [x, y] = at(i * 30, 65);
+    const n = svg("text", { x, y, "text-anchor": "middle", "dominant-baseline": "central", "font-size": 20, "font-weight": 700, fill: "#24323c" });
+    n.textContent = i;
+    face.append(n);
+  }
+  face.append(line((h % 12) * 30 + m / 2, -8, 42, { stroke: "#d43c33", "stroke-width": 9, class: "hour" }),
+    line(m * 6, -10, 72, { stroke: "#1f6fc4", "stroke-width": 5.5, class: "minute" }), svg("circle", { cx: 100, cy: 100, r: 7, fill: "#24323c" }));
+  return face;
+}
+
+/** わすれもの。形（四角・丸・三角）の本体に、種類がわかる飾りをつける。 */
+function lostItem({ thing, color, shape }) {
+  const label = `${COLORS[color]}、${SHAPES[shape]} ${THINGS[thing]}`;
+  const fill = PAINT[color], top = shape === "triangle" ? 24 : 36;
+  const pic = svg("svg", { viewBox: "0 0 100 100", role: "img", "aria-label": label });
+  if (thing === "bag") pic.append(svg("path", { d: `M36 ${top + 8} V${top - 8} Q36 ${top - 20} 50 ${top - 20} Q64 ${top - 20} 64 ${top - 8} V${top + 8}`, fill: "none", ...LINE, "stroke-width": 6 }));
+  const body = { fill, ...LINE };
+  pic.append(shape === "square" ? svg("rect", { x: 17, y: 36, width: 66, height: 54, rx: 5, ...body })
+    : shape === "round" ? svg("circle", { cx: 50, cy: 63, r: 30, ...body }) : svg("path", { d: "M50 24 L90 90 H10 Z", ...body }));
+  if (thing === "bag") pic.append(svg("rect", { x: 42, y: 60, width: 16, height: 12, rx: 3, fill: "#fff3c9", ...LINE, "stroke-width": 3 }));
+  if (thing === "purse") {
+    pic.append(svg("circle", { cx: 44, cy: top - 4, r: 5, fill: "#ffd54a", ...LINE, "stroke-width": 3 }), svg("circle", { cx: 56, cy: top - 4, r: 5, fill: "#ffd54a", ...LINE, "stroke-width": 3 }));
+    pic.append(svg("circle", { cx: 50, cy: 67, r: 10, fill: "#ffd54a", ...LINE, "stroke-width": 3 }), svg("circle", { cx: 50, cy: 67, r: 4, fill: "none", ...LINE, "stroke-width": 2 }));
+  }
+  if (thing === "lunch") {
+    pic.append(svg("path", { d: `M50 ${top + 2} L34 ${top - 14} M50 ${top + 2} L66 ${top - 14}`, fill: "none", ...LINE, "stroke-width": 7 }));
+    for (const [x, y] of [[40, 72], [50, 72], [60, 72]]) pic.append(svg("circle", { cx: x, cy: y, r: 3.5, fill: "#24323c" }));
+  }
+  return pic;
+}
+
+/** 「3にん」を人のしるし 3つで見せる。数えてもわかるようにするため。 */
+function crowd({ now, off, on }) {
+  const row = (label, n, className) => el("div", { className }, el("b", { textContent: label }), el("span", { textContent: "🧍".repeat(n) }));
+  return el("div", { className: "crowd" }, row("いま", now, "now"), row("おりる", off, "off"), row("のる", on, "on"));
+}
+
+const picture = (quest) => (quest.clock ? clockFace(quest.clock) : quest.people ? crowd(quest.people) : null);
+
+function optionLabel(quest, option) {
+  if (quest.items) return lostItem(option);
+  return el("span", { textContent: option });
+}
+
+/**
+ * 問題のカードの中身。answer(value) は { ok, hint } を返す。正解したら solved(result) を呼ぶ。
+ * まちがえたら、師匠のヒントを出してそのままやり直せる。
+ */
+export function questBody(quest, type, { answer, solved, talk }) {
+  const meta = QUESTS[quest.kind];
+  const hint = el("div", { className: "hint", hidden: true });
+  hint.setAttribute("role", "status");
+  const tryAnswer = (value) => {
+    const result = answer(value);
+    if (result.ok) return solved(result);
+    hint.replaceChildren(el("b", { textContent: "💡 おしい！ " }), result.hint);
+    hint.hidden = false;
+    hint.scrollIntoView({ block: "nearest" });
+  };
+  const head = [el("h2", { textContent: `${meta.icon} ${meta.title}` }), talk(quest.text, FACES[type] ?? FACES.normal)];
+  const pic = picture(quest);
+  if (pic) head.push(pic);
+  return [...head, quest.input === "coins" ? coinTray(tryAnswer) : optionList(quest, tryAnswer), hint];
+}
+
+function optionList(quest, tryAnswer) {
+  const list = el("div", { className: `options${quest.sign ? " signs" : ""}${quest.items ? " items" : ""}` }, ...quest.options.map((option, i) => {
+    const b = el("button", { type: "button" }, optionLabel(quest, option));
+    b.dataset.option = i;
+    b.onclick = () => {
+      tryAnswer(i);
+      if (b.isConnected) b.classList.add("missed");
+    };
+    return b;
+  }));
+  return list;
+}
+
+/** おつりのおぼん。硬貨のボタンで置き、置いた硬貨をタップすると戻る。 */
+function coinTray(tryAnswer) {
+  const max = 20; // おぼんがいっぱいになるまで
+  let coins = [];
+  const tray = el("div", { className: "tray" }), total = el("b", { id: "trayTotal" });
+  const face = (value, onclick) => {
+    const b = el("button", { type: "button", className: `yen c${value}`, onclick }, el("b", { textContent: value }), el("small", { textContent: "えん" }));
+    return b;
+  };
+  const sum = () => coins.reduce((a, b) => a + b, 0);
+  const draw = () => {
+    coins.sort((a, b) => b - a);
+    tray.replaceChildren(...(coins.length
+      ? coins.map((value, i) => { const b = face(value, () => { coins.splice(i, 1); draw(); }); b.setAttribute("aria-label", `${value}えんを もどす`); return b; })
+      : [el("small", { textContent: "したの コインを タップして ならべてね" })]));
+    total.textContent = `${sum()}えん`;
+    give.disabled = !coins.length;
+  };
+  const give = el("button", { type: "button", id: "giveCoins", textContent: "🤲 わたす", onclick: () => tryAnswer(sum()) });
+  const supply = COINS.map((value) => {
+    const b = face(value, () => { if (coins.length < max) { coins.push(value); draw(); } });
+    b.dataset.coin = value;
+    return b;
+  });
+  draw();
+  return el("div", { className: "change" }, tray, el("div", { className: "supply" }, ...supply),
+    el("div", { className: "pay" }, el("span", {}, "ぜんぶで ", total), give));
+}

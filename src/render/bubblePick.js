@@ -1,6 +1,6 @@
 export const BUBBLE_MAX = 4;
 const SAME_KIND_MAX = 2;
-const ORDER = ["thanks", "noroute", "stairs", "crowd", "thirst", "rest"];
+const ORDER = ["quest", "thanks", "noroute", "stairs", "crowd", "thirst", "rest"];
 
 /**
  * 画面に出すバッジを選ぶ。list は [{ id, kind, on, sx, sy }]（on は、いま出ているか。sx・sy は画面上の位置）。

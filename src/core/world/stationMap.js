@@ -78,7 +78,14 @@ export class StationMap {
 
   // ---- 広さ ----
 
-  /** 端から端まで横向きの線路がつながった行 [{ f, z }]。電車が走る行になる。 */
+  /** 線路のパーツと、中心の行から線路の端の行までのマス数（幅3マスなら 1）。 */
+  get rail() { return this.catalog.parts.find((p) => p.behavior === "rail"); }
+  get railHalf() { return (this.rail.size[1] - 1) / 2; }
+
+  /** 横向きの線路の、中心の行。 */
+  railCenter(pl) { return pl.z + this.railHalf; }
+
+  /** 端から端まで横向きの線路がつながったところ [{ f, z }]。z は中心の行。電車はここを走る。 */
   railRows() {
     const { grid } = this, rows = [];
     for (const f of grid.levels) {
@@ -86,9 +93,10 @@ export class StationMap {
         let full = true;
         for (let x = 0; x < grid.width && full; x++) {
           const pl = this.floorAt(f, x, z);
-          full = !!pl && this.part(pl).behavior === "rail" && pl.rot % 2 === 0; // たて向きの線路は走れない
+          // たて向きの線路と、1マスでもずれてつながった線路は走れない。
+          full = !!pl && this.part(pl).behavior === "rail" && pl.rot % 2 === 0 && pl.z === z;
         }
-        if (full) rows.push({ f, z });
+        if (full) rows.push({ f, z: z + this.railHalf });
       }
     }
     return rows;
@@ -103,9 +111,9 @@ export class StationMap {
     if (width <= grid.width && depth <= grid.depth) return false;
     const rows = this.railRows();
     grid.resize({ width: Math.max(width, grid.width), depth: Math.max(depth, grid.depth) });
-    const rail = this.catalog.parts.find((p) => p.behavior === "rail");
+    const { rail } = this;
     for (const { f, z } of rows) {
-      const cells = Array.from({ length: grid.width - old }, (_, i) => ({ x: old + i, z }));
+      const cells = Array.from({ length: grid.width - old }, (_, i) => ({ x: old + i, z: z - this.railHalf }));
       for (const s of this.railSegments(cells, 0, rail.size[0])) this.insert(rail.id, f, s.x, s.z, 0, 0, s.len === rail.size[0] ? undefined : s.len);
     }
     this.rebuild();
@@ -219,9 +227,37 @@ export class StationMap {
   }
 
   /**
+   * 線路を置く列を、つなぎやすい位置にそろえる。(x, z) は左上のマス。
+   * すぐ近くに同じ向きの線路があればその列に、マップのふちで幅がはみ出すときは内側に寄せる。
+   */
+  railLane(floor, x, z, rot) {
+    const w = this.rail.size[1], axis = rot % 2 ? "x" : "z", at = { x, z };
+    const limit = rot % 2 ? this.grid.width : this.grid.depth, center = at[axis] + this.railHalf;
+    if (center < 0 || center >= limit) return at;
+    at[axis] = Math.max(0, Math.min(limit - w, at[axis]));
+    let best = w;
+    const from = at[axis];
+    for (const pl of this.byBehavior("rail")) {
+      const d = Math.abs(pl[axis] - from);
+      if (pl.floor === floor && pl.rot % 2 === rot % 2 && d < best) { best = d; at[axis] = pl[axis]; }
+    }
+    return at;
+  }
+
+  /** 線路の 1 マス分の長さ（幅は3マス）に何があるか。{ cells, reason } で、reason が null なら置ける。 */
+  railSlice(floor, x, z, rot) {
+    const cells = footprintCells(this.catalog.sized(this.rail.id, 1), x, z, rot);
+    if (!cells.every((c) => this.grid.inBounds(c.x, c.z))) return { cells, reason: "outside" };
+    if (cells.some((c) => this.isOpening(floor, c.x, c.z))) return { cells, reason: "opening" };
+    const bases = cells.map((c) => this.floorAt(floor, c.x, c.z)).filter(Boolean);
+    if (bases.some((b) => this.part(b).behavior !== "rail")) return { cells, reason: "floorInWay" };
+    return { cells, reason: bases.length ? "railFull" : null };
+  }
+
+  /**
    * 実際の置き方を決める。{ ok, reason, replaces, cells, segments } を返す。
    * cells はこれから新しく使うマス、segments は add() する区切り（線路以外は1つ）。
-   * 線路は、マップの外と、もう線路があるマスをとばして、空いているマスにだけ置く。
+   * 線路は、マップの外と、もう線路があるところをとばして、空いているところにだけ置く。
    */
   plan(partId, floor, x, z, rot) {
     const part = this.catalog.get(partId);
@@ -232,20 +268,16 @@ export class StationMap {
     }
     const no = (reason) => ({ ok: false, reason, replaces: [], cells: all, segments: [] });
     if ((part.floors && !part.floors.includes(floor)) || !this.grid.hasFloor(floor)) return no("wrongFloor");
-    const inside = all.filter((c) => this.grid.inBounds(c.x, c.z));
-    if (!inside.length) return no("outside");
-    const cells = [];
-    for (const c of inside) {
-      if (this.isOpening(floor, c.x, c.z)) return no("opening");
-      const base = this.floorAt(floor, c.x, c.z);
-      if (!base) cells.push(c);
-      else if (this.part(base).behavior !== "rail") return no("floorInWay");
-    }
-    if (!cells.length) return no("railFull");
-    return { ok: true, reason: null, replaces: [], cells, segments: this.railSegments(cells, rot, part.size[0]) };
+    const slices = Array.from({ length: part.size[0] }, (_, i) => (rot % 2 ? { x, z: z + i } : { x: x + i, z }))
+      .map((at) => ({ ...at, ...this.railSlice(floor, at.x, at.z, rot) }));
+    const blocked = slices.find((s) => ["opening", "floorInWay"].includes(s.reason));
+    if (blocked) return no(blocked.reason);
+    const free = slices.filter((s) => !s.reason);
+    if (!free.length) return no(slices.some((s) => s.reason === "railFull") ? "railFull" : "outside");
+    return { ok: true, reason: null, replaces: [], cells: free.flatMap((s) => s.cells), segments: this.railSegments(free, rot, part.size[0]) };
   }
 
-  /** 1 列に並んだマスを、続いているところごとに、長さ max までの区切りに分ける。 */
+  /** 1 列に並んだ線路（1マスごとの左上の位置）を、続いているところごとに、長さ max までの区切りに分ける。 */
   railSegments(cells, rot, max) {
     const axis = rot % 2 ? "z" : "x";
     const segments = [];

@@ -3,7 +3,8 @@ const HISTORY_MAX = 50;
 /**
  * 配置・一括配置・削除と、その取り消し（もどす）。
  * 置き方の計画（plan）を先に作り、プレビューと実際の配置で同じものを使う。
- * plan = { ok, reason, partId, floor, rot, cells: [{ x, z, ok, reason }], items: [{ x, z, rot, len, paid }], replaces, cost }
+ * plan = { ok, reason, partId, floor, rot, cells: [{ x, z, ok, reason }], count, items: [{ x, z, rot, len, paid }], replaces, cost }
+ * count は値段の数え方での個数。線路は長さ 1 マス（幅3マス）で 1 と数える。
  */
 export class Builder {
   constructor({ map, progress }) {
@@ -12,7 +13,7 @@ export class Builder {
     this.history = [];
   }
 
-  /** n マス（線路以外は n 個）の値段。線路は 1 本分の値段をマスで割り、切り上げる。 */
+  /** 長さ n マスの線路（線路以外は n 個）の値段。線路は 1 本分の値段を長さで割り、切り上げる。 */
   price(part, n) { return part.behavior === "rail" ? Math.ceil((part.cost * n) / part.size[0]) : part.cost * n; }
 
   canPay(cost) { return this.progress.testMode || cost <= this.progress.coins; }
@@ -20,39 +21,39 @@ export class Builder {
   /** (x, z) を左上にして、1 個置いたらどうなるか。 */
   single(partId, floor, x, z, rot) {
     const part = this.map.catalog.get(partId);
-    const res = this.map.plan(partId, floor, x, z, rot);
     const rail = part.behavior === "rail";
-    const cost = this.price(part, rail ? res.cells.length : 1);
+    if (rail) ({ x, z } = this.map.railLane(floor, x, z, rot));
+    const res = this.map.plan(partId, floor, x, z, rot);
+    const count = rail ? res.segments.reduce((n, s) => n + s.len, 0) : 1;
+    const cost = this.price(part, count);
     const reason = res.reason ?? (this.canPay(cost) ? null : "noCoins");
     return {
-      ok: !reason, reason, partId, floor, rot, x, z, cost, replaces: res.replaces,
+      ok: !reason, reason, partId, floor, rot, x, z, count, cost, replaces: res.replaces,
       cells: res.cells.map((c) => ({ ...c, ok: !reason, reason })),
       items: reason ? [] : this.withPaid(part, res.segments.map((s) => ({ ...s, rot }))),
     };
   }
 
   /**
-   * from から to までなぞったときの一括配置。part.drag が "rect" なら四角、"line" なら長いほうの軸に沿う 1 列。
+   * from から to までなぞったときの一括配置。part.drag が "rect" なら四角、"line" なら長いほうの軸に沿う 1 列（線路は幅3マスの 1 列）。
    * 置けないマスはとばす。コインが足りなければ、from に近いほうから買える分だけ置く。
    */
   stroke(partId, floor, from, to, rot) {
     const { map } = this;
     const part = map.catalog.get(partId);
-    const rail = part.behavior === "rail";
+    if (part.behavior === "rail") return this.railStroke(part, floor, from, to);
     const alongX = Math.abs(to.x - from.x) >= Math.abs(to.z - from.z);
     if (part.drag === "line") {
       to = alongX ? { x: to.x, z: from.z } : { x: from.x, z: to.z };
-      // さくは列に沿う向き、線路は列と同じ向きにそろえる。
-      if (rail) rot = alongX ? 0 : 1;
-      else if ((rot % 2 === 0) !== alongX) rot = alongX ? rot - 1 : rot + 1;
+      // さくは列に沿う向きにそろえる。
+      if ((rot % 2 === 0) !== alongX) rot = alongX ? rot - 1 : rot + 1;
     }
     const replaces = new Set(), cells = [];
     let count = 0;
     for (const z of range(from.z, to.z, map.grid.depth)) {
       for (const x of range(from.x, to.x, map.grid.width)) {
-        const res = map.check(partId, floor, x, z, rot, rail ? 1 : undefined);
-        const base = map.floorAt(floor, x, z);
-        let reason = rail && base && map.part(base).behavior === "rail" ? "railFull" : res.reason;
+        const res = map.check(partId, floor, x, z, rot);
+        let { reason } = res;
         if (!reason && !this.canPay(this.price(part, count + 1))) reason = "noCoins";
         if (!reason) {
           count++;
@@ -62,11 +63,32 @@ export class Builder {
       }
     }
     const good = cells.filter((c) => c.ok);
-    const items = rail ? map.railSegments(good, rot, part.size[0]).map((s) => ({ ...s, rot })) : good.map(({ x, z }) => ({ x, z, rot }));
+    return this.bulkPlan(part, { floor, rot, cells, count, replaces: [...replaces], units: good.map(({ x, z }) => ({ x, z })), items: good.map(({ x, z }) => ({ x, z, rot })) });
+  }
+
+  /** 線路の 1 列。なぞった列を中心に、幅3マスの線路を長さ 1 マスずつ調べてつなぐ。 */
+  railStroke(part, floor, from, to) {
+    const { map } = this, { grid } = map;
+    const alongX = Math.abs(to.x - from.x) >= Math.abs(to.z - from.z), rot = alongX ? 0 : 1;
+    const lane = map.railLane(floor, from.x - (alongX ? 0 : map.railHalf), from.z - (alongX ? map.railHalf : 0), rot);
+    const wrong = part.floors && !part.floors.includes(floor) ? "wrongFloor" : null;
+    const cells = [], units = [];
+    for (const v of alongX ? range(from.x, to.x, grid.width) : range(from.z, to.z, grid.depth)) {
+      const at = alongX ? { x: v, z: lane.z } : { x: lane.x, z: v };
+      const slice = map.railSlice(floor, at.x, at.z, rot);
+      let reason = wrong ?? slice.reason;
+      if (!reason && !this.canPay(this.price(part, units.length + 1))) reason = "noCoins";
+      if (!reason) units.push(at);
+      for (const c of slice.cells) if (grid.inBounds(c.x, c.z)) cells.push({ ...c, ok: !reason, reason });
+    }
+    return this.bulkPlan(part, { floor, rot, cells, count: units.length, replaces: [], units, items: map.railSegments(units, rot, part.size[0]).map((s) => ({ ...s, rot })) });
+  }
+
+  /** units は、プレビューで 1 つずつ見せる位置（左上のマス）。 */
+  bulkPlan(part, { cells, count, items, ...rest }) {
     return {
       bulk: true, ok: count > 0, reason: count ? null : mostCommon(cells.map((c) => c.reason)) ?? "outside",
-      partId, floor, rot, cells, cost: this.price(part, count), replaces: [...replaces],
-      items: this.withPaid(part, items),
+      partId: part.id, cells, count, cost: this.price(part, count), items: this.withPaid(part, items), ...rest,
     };
   }
 

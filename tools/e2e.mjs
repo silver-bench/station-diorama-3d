@@ -216,8 +216,9 @@ async function buildFlow(page, options, result) {
   check(`${name}: 線路もタップなら1個だけ置かれる`, rail.count === start.count + 1 && rail.coins === start.coins - 10);
   await dragCells(page, options, [5, 12], [14, 13], async () => { mid = await stateOf(page); await shot(page, `${name}-11-line`); });
   s = await stateOf(page);
-  const row = await page.evaluate(() => Array.from({ length: 24 }, (_, x) => (window.game.map.floorAt(0, x, 12) ? 1 : 0)).join(""));
-  check(`${name}: 線路が1列につながる（ある線路はとばす）`, mid.plates === 10 && row === "000001111111111000000000" && s.coins === rail.coins - 15, JSON.stringify([mid.plates, mid.cost, row]));
+  const row = await page.evaluate(() => [10, 11, 12, 13, 14].map((z) => Array.from({ length: 24 }, (_, x) => (window.game.map.floorAt(0, x, z) ? 1 : 0)).join("")).join("/"));
+  const full = "000001111111111000000000", none = "0".repeat(24);
+  check(`${name}: 幅3マスの線路が1列につながる（ある線路はとばす）`, mid.plates === 30 && row === [none, full, full, full, none].join("/") && s.coins === rail.coins - 15, JSON.stringify([mid.plates, mid.cost, row]));
   result.layout.push(...(await layoutProblems(page)));
   s = await undo();
   check(`${name}: 1列の一括配置は1回のもどすで戻る`, s.rows === rail.rows && s.coins === rail.coins);
@@ -334,6 +335,119 @@ async function eraseFlow(page, options) {
   await press(page, options, '#modes [data-mode="look"]');
 }
 
+/** 電車がホームやほかの部品にめりこんでいないか。車体とドアの端から、線路の幅（中心から 1.5m）までのすき間を返す。 */
+const trainGap = (page) => page.evaluate(() => {
+  let half = 0;
+  for (const { root } of window.game.view.trains.values()) {
+    const [body, doors] = root.children;
+    for (const m of [body, doors]) m.geometry.computeBoundingBox();
+    doors.computeBoundingBox();
+    half = Math.max(half, body.geometry.boundingBox.max.z, -body.geometry.boundingBox.min.z, doors.boundingBox.max.z, -doors.boundingBox.min.z);
+  }
+  return 1.5 - half;
+});
+
+/** 接客イベント6種を、検証ボタンと「❗」のタップで通す。お店も置いて、レポートに出るようにする。 */
+async function questFlow(page, options, result) {
+  const { name } = options, cards = [];
+  const card = async (file) => { await page.waitForTimeout(400); await shot(page, `${name}-${file}`); cards.push(...(await cardProblems(page))); };
+  const coins = () => page.evaluate(() => window.game.progress.coins);
+  await page.evaluate(() => {
+    const g = window.game, add = (...a) => g.map.add(...a, 0);
+    const kiosk = add("kiosk_shop", 0, 1, 7, 2);
+    add("soba_shop", 0, 16, 7, 0);
+    add("vending_machine", 1, 20, 12, 0);
+    g.mapChanged();
+    g.sim.service.plan = []; // 途中で自然に出る「❗」と混ざらないように
+    g.progress.sell(`kiosk_shop,0,${kiosk.x},${kiosk.z}`, 80);
+  });
+  await page.waitForFunction(() => window.game.sim.passengers.list.filter((p) => p.scale >= 1 && p.state === "walk").length > 2, null, { timeout: 20000 });
+  for (const kind of ["clock", "change", "kanji", "count", "lost", "access"]) {
+    await hideHud(page, false);
+    await page.waitForFunction(() => window.game.sim.passengers.list.some((p) => p.scale >= 1 && p.type !== "wheel" && ["walk", "wait"].includes(p.state)), null, { timeout: 20000 });
+    await press(page, options, "#questBtn");
+    await page.waitForSelector("#card h2");
+    await hideHud(page, true);
+    await card(`30-quest-${kind}`);
+    const quest = await page.evaluate(() => window.game.sim.service.waiting.find((p) => p.quest.data)?.quest.data);
+    const before = await coins();
+    const give = async (amount) => {
+      for (const c of [100, 50, 10]) for (; amount >= c; amount -= c) await press(page, options, `.supply [data-coin="${c}"]`);
+    };
+    // まず、まちがえてみる
+    if (quest.input === "coins") { await give(quest.answer + 10); await press(page, options, "#giveCoins"); }
+    else await press(page, options, `[data-option="${(quest.answer + 1) % quest.options.length}"]`);
+    const hint = await page.isVisible("#card .hint");
+    await card(`31-hint-${kind}`);
+    check(`${name}: ${kind} まちがえてもヒントだけで、コインは減らない`, quest.kind === kind && hint && (await coins()) === before);
+    if (quest.input === "coins") { await press(page, options, ".tray .c10"); await press(page, options, "#giveCoins"); }
+    else await press(page, options, `[data-option="${quest.answer}"]`);
+    await page.waitForSelector("#card .reward");
+    const gained = (await coins()) - before;
+    check(`${name}: ${kind} 正解でコインがもらえる`, gained >= 20 && gained <= 30, String(gained));
+    if (kind === "clock" || kind === "access") await card(`32-solved-${kind}`);
+    await modalButton(page, options, "どういたしまして");
+  }
+  check(`${name}: エレベーターがなければ目標に記録`, (await page.evaluate(() => window.game.progress.goal)) === "elevator");
+
+  // 「❗」そのものをタップして開く。「あとで」なら残る
+  await page.evaluate(() => { const g = window.game; g.home(); g.dayEnding = true; });
+  const at = await page.evaluate(async () => {
+    const g = window.game;
+    let found = null;
+    for (let i = 0; i < 100 && !found; i++) {
+      for (const q of g.sim.service.waiting) g.sim.passengers.endAsk(q);
+      g.sim.update(0.1);
+      g.sim.service.start("lost");
+      await new Promise((r) => setTimeout(r, 50));
+      const v = [...g.view.people.values()].find((v) => v.kind === "quest");
+      if (!v) continue;
+      const q = v.bubble.position.clone().project(g.rig.camera);
+      const p = { x: ((q.x + 1) / 2) * innerWidth, y: ((1 - q.y) / 2) * innerHeight - 12 };
+      if (document.elementFromPoint(p.x, p.y)?.id === "view") found = p;
+    }
+    return found;
+  });
+  await shot(page, `${name}-33-badge`);
+  const tapAt = (p) => (options.hasTouch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
+  check(`${name}: 「❗」が出ただけでは開かない`, at && !(await page.evaluate(() => window.game.ui.modalOpen)));
+  await tapAt(at);
+  await page.waitForTimeout(200);
+  check(`${name}: 「❗」をタップすると開く`, (await page.textContent("#card h2")).includes("わすれもの"));
+  await modalButton(page, options, "あとで");
+  check(`${name}: 「あとで」なら「❗」が残る`, (await page.evaluate(() => window.game.sim.service.waiting.length)) === 1);
+  await page.evaluate(() => { const g = window.game; for (const q of g.sim.service.waiting) g.sim.passengers.endAsk(q); g.dayEnding = false; });
+  await hideHud(page, false);
+  result.questCards = [...new Set(cards)];
+  check(`${name}: 接客カードのはみ出しなし`, !cards.length, result.questCards.join(" / "));
+}
+
+/** 幅1マスの線路だったころのセーブを開く。電車がホームにめりこまず、来つづけること。 */
+async function migrateFlow() {
+  const options = VIEWPORTS[0], { context, page } = await open(options);
+  await press(page, options, "#startBtn");
+  await page.evaluate(() => {
+    const g = window.game, data = { version: 1, ...g.snapshot() };
+    data.placements = data.placements.map((r) => (r[0] === "rail_straight" ? [r[0], r[1], r[2], 4, 0, 10] : r));
+    for (let x = 1; x <= 20; x++) data.placements.push(["platform_edge", 0, x, 3, 0, 10]); // 線路の両側にホーム
+    g.store.locked = true;
+    localStorage.setItem("station-diorama-3d/save", JSON.stringify(data));
+  });
+  await Promise.all([page.waitForEvent("load"), page.reload()]);
+  await page.waitForSelector("#startBtn:not([disabled])", { timeout: 60000 });
+  await press(page, options, "#startBtn");
+  await page.waitForFunction(() => window.game.sim.trains.trains[0]?.phase === "stopped", null, { timeout: 30000 });
+  await page.waitForTimeout(1500);
+  const r = await page.evaluate(() => {
+    const g = window.game, t = g.sim.trains.trains;
+    return { trains: t.length, doors: t[0].doors.length, edges: [...g.map.placements.values()].filter((p) => p.part === "platform_edge").length, saved: JSON.parse(localStorage.getItem("station-diorama-3d/save")).version, backup: !!localStorage.getItem("station-diorama-3d/save-v1") };
+  });
+  check("古いセーブ: 線路が幅3マスになり、両側のホームも残る", r.trains === 1 && r.doors === 8 && r.edges === 40 && r.saved === 2 && r.backup, JSON.stringify(r));
+  await hideHud(page, true);
+  await shot(page, "common-migrated");
+  await context.close();
+}
+
 /** しゅくだい・報告 → 夜間工事 → しごとを おわる → 次の日のボーナス。 */
 async function dayFlow(page, options, result) {
   const { name } = options;
@@ -374,6 +488,12 @@ async function dayFlow(page, options, result) {
   await hideHud(page, true);
   await card("19-last-train");
   check(`${name}: 終電のお知らせ`, (await page.textContent("#card")).includes("しゅうでん が でたよ") && (await page.textContent("#card")).includes("きょうの えいぎょうは おしまい"));
+  const text = (await page.textContent("#card .report")).replace(/\s+/g, " ");
+  check(`${name}: レポートに、お店ごとの収支が出る`, /ばいてん.*うりあげ \d+ − じゅんびひ 30 ＝ [＋−]\d+/.test(text) && /えきそば.*じゅんびひ 50/.test(text) && /じはんき.*じゅんびひ 10/.test(text), text);
+  check(`${name}: レポートに、たすけた6種と目標が出る`, ["とけい", "おつり", "かんじ", "にんずう", "わすれもの", "バリアフリー"].every((w) => text.includes(`${w}：1かい`)) && text.includes("つぎの もくひょう"));
+  check(`${name}: スタンプはまだない`, !(await page.isVisible("#card .stamp.on")));
+  await page.evaluate(() => { const c = document.getElementById("card"); c.scrollTop = c.scrollHeight; });
+  await card("19b-last-train-bottom");
   await modalButton(page, options, "こうじへ");
   await page.waitForTimeout(2200);
   await shot(page, `${name}-20-night`);
@@ -395,6 +515,7 @@ async function dayFlow(page, options, result) {
 
   await press(page, options, "#finishBtn");
   await card("23-finished");
+  check(`${name}: 「おわる」でレポートにスタンプがつく`, (await page.isVisible("#card .stamp.on")) && (await page.textContent("#card .report")).includes("とけい：1かい"));
   await modalButton(page, options, "おやすみ");
   const early = await page.evaluate(() => window.game.daily.finished.early);
   c = await coins();
@@ -476,7 +597,7 @@ async function fillStation(page) {
   await page.evaluate(() => {
     const g = window.game, add = (id, f, x, z, rot = 0) => g.map.add(id, f, x, z, rot, 0);
     for (const z of [12, 20]) {
-      for (let x = 0; x < 40; x += 4) add("rail_straight", 0, x, z);
+      for (let x = 0; x < 40; x += 4) add("rail_straight", 0, x, z - 2);
       for (let x = 1; x < 39; x++) { add("platform_edge", 0, x, z + 1, 2); for (let d = 2; d < 5; d++) add("floor_normal", 0, x, z + d); }
     }
     for (let x = 24; x < 40; x++) for (let z = 5; z < 27; z++) add("floor_normal", 1, x, z);
@@ -488,6 +609,7 @@ async function fillStation(page) {
     for (let x = 24; x < 40; x++) add("fence_rail", 1, x, 26);
     for (const x of [26, 27, 28]) add("ticket_gate", 1, x, 18);
     add("station_exit", 1, 32, 25);
+    add("kiosk_shop", 1, 34, 20); add("soba_shop", 0, 4, 16, 2); add("soba_shop", 1, 4, 20); add("kiosk_shop", 0, 20, 24, 2);
     g.mapChanged();
     g.sim.update(0.01);
     for (const t of g.sim.trains.trains) t.wait = 0; // 3本がいっしょに来る、いちばん重い場面
@@ -539,6 +661,8 @@ try {
     check(`${name}: 開始の操作で音が動く`, await page.evaluate(() => window.audioContexts === 1 && window.game.audio.state === "running"));
     result.all = await measure(page);
     checkCalls(name, result, "all");
+    const gap = await trainGap(page);
+    check(`${name}: 電車は線路の幅に収まり、ホームにめりこまない`, gap > 0.01 && gap < 0.2, gap.toFixed(3));
     const outside = await page.evaluate(() => {
       const { grid, rig } = window.game;
       const cells = [[0, 0], [grid.width - 1, 0], [0, grid.depth - 1], [grid.width - 1, grid.depth - 1]];
@@ -625,6 +749,7 @@ try {
     const result = (report.viewports[`${options.name}-day`] = { layout: [] });
     await press(page, options, "#startBtn");
     await page.waitForTimeout(500);
+    await questFlow(page, options, result);
     await dayFlow(page, options, result);
     await areaFlow(page, options, result);
     const code = await exportCode(page, options), rows = (await stateOf(page)).rows;
@@ -656,6 +781,7 @@ try {
   }
 
   if (wants("common")) {
+    await migrateFlow();
     const { context, page } = await open(VIEWPORTS[0]);
     const icons = await page.evaluate(async () => {
       const manifest = await (await fetch("./manifest.webmanifest")).json();

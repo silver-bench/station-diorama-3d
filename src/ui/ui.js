@@ -1,11 +1,9 @@
-const $ = (id) => document.getElementById(id);
+import { timeText } from "../core/sim/quests.js";
+import { el } from "./dom.js";
+import { questBody } from "./questCard.js";
+import { reportBody } from "./reportCard.js";
 
-/** 要素を作る小さな関数。文字は textContent で入れるので、外部の文章も安全に出せる。 */
-function el(tag, props = {}, ...kids) {
-  const e = Object.assign(document.createElement(tag), props);
-  e.append(...kids);
-  return e;
-}
+const $ = (id) => document.getElementById(id);
 
 /** 画面の部品。操作は handlers に伝えるだけで、ゲームの状態は持たない。 */
 export class UI {
@@ -37,10 +35,12 @@ export class UI {
   }
 
   buildMenu(catalog, icons) {
+    this.catalog = catalog;
     $("cards").replaceChildren(...catalog.parts.map((part) => {
       const b = el("button", { type: "button", className: "part", onclick: () => this.on.part(part.id) },
         el("img", { src: icons.get(part.id), alt: "" }), el("b", { textContent: part.name }),
-        el("span", { textContent: part.cost ? `🪙${part.cost}` : "ただ" }));
+        el("span", { textContent: part.cost ? `🪙${part.cost}` : "ただ" }),
+        ...(part.upkeep ? [el("small", { textContent: `じゅんびひ ${part.upkeep}` })] : []));
       this.parts.set(part.id, { b, cost: part.cost });
       return b;
     }));
@@ -196,11 +196,33 @@ export class UI {
       onclick: () => { this.modals.shift(); this.showModal(); m.resolve(value); },
     })));
     $("card").replaceChildren(...m.body, row);
+    $("card").scrollTop = 0;
     row.lastElementChild.focus({ preventScroll: true });
   }
 
-  talk(text) {
-    return el("div", { className: "talk" }, el("span", { className: "face" }, "👴", el("i", { textContent: "🧢" })), el("p", { textContent: text }));
+  /** 師匠のことば。face を渡すと、お客さんのことばになる。 */
+  talk(text, face = null) {
+    return el("div", { className: "talk" }, el("span", { className: "face" }, ...(face ? [face] : ["👴", el("i", { textContent: "🧢" })])), el("p", { textContent: text }));
+  }
+
+  // ---- 接客イベント ----
+
+  /** 正解したら、同じカードを「ありがとう」に変える。「あとで」なら null、正解なら答え合わせの結果を返す。 */
+  quest(quest, type, answer) {
+    const done = this.modal([], [{ label: "あとで", value: null, style: "plain" }]);
+    const m = this.modals.at(-1);
+    const solved = (result) => {
+      m.body = [
+        el("div", { className: "big", textContent: "😊🎉" }), el("h2", { textContent: "せいかい！ ありがとう！" }),
+        el("p", { className: "reward", textContent: `🪙＋${result.coins}　😊＋${result.smiles}` }),
+        ...(result.needsElevator ? [this.talk("この えきには まだ エレベーターが ないんだ。エレベーターを おいて あげよう！ つぎの もくひょうに したよ。")] : []),
+      ];
+      m.buttons = [{ label: "どういたしまして！", value: result }];
+      this.showModal();
+    };
+    m.body = questBody(quest, type, { answer, solved, talk: (text, face) => this.talk(text, face) });
+    if (this.modals[0] === m) this.showModal();
+    return done;
   }
 
   confirmReset() {
@@ -278,26 +300,21 @@ export class UI {
     );
   }
 
-  /** 終電のお知らせと、その日のレポート。 */
-  lastTrain(day, stats, comment) {
-    const row = (name, value) => el("tr", {}, el("td", { textContent: name }), el("td", { textContent: value }));
+  /** 終電のお知らせと、きょうの えきちょうレポート。 */
+  lastTrain(report, comment) {
     return this.modal(
-      [
-        el("h2", { textContent: "🌙 しゅうでん が でたよ！" }),
-        el("p", { className: "strong", textContent: "きょうの えいぎょうは おしまい" }),
-        el("small", { textContent: `${day}にちめの えきレポート` }),
-        el("table", {}, row("🚃 のった ひと", `${stats.boarded}にん`), row("🚶 おりた ひと", `${stats.alighted}にん`), row("😊 えがお", `${stats.smiles}こ`), row("🪙 かせいだ コイン", `${stats.coins}まい`)),
-        this.talk(comment),
-      ],
+      [el("h2", { textContent: "🌙 しゅうでん が でたよ！" }), el("p", { className: "strong", textContent: "きょうの えいぎょうは おしまい" }),
+        reportBody(report, this.catalog), this.talk(comment)],
       [{ label: "🔨 よるの こうじへ", value: true }],
     );
   }
 
-  finished(time, comment) {
-    const [h, m] = time.split(":").map(Number);
+  /** 「きょうの しごとを おわる」。レポートに、おしまいスタンプがつく。 */
+  finished(report, comment) {
+    const [h, m] = report.finished.time.split(":").map(Number);
     return this.modal(
-      [el("div", { className: "big", textContent: "🌙✨" }), el("h2", { textContent: "きょうも おつかれさま！" }),
-        el("p", { className: "strong", textContent: `${h}じ ${m}ふんに じぶんで おわれたよ！` }), this.talk(comment)],
+      [el("h2", { textContent: "🌙 きょうも おつかれさま！" }), el("p", { className: "strong", textContent: `${timeText({ h, m })}に じぶんで おわれたよ！` }),
+        reportBody(report, this.catalog), this.talk(comment)],
       [{ label: "おやすみなさい", value: true }],
     );
   }

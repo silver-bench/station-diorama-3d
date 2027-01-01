@@ -5,17 +5,18 @@ import { AudioPlayer } from "./audio/audio.js";
 import { EventBus } from "./core/events.js";
 import { createReportJudge, MOODS, REPORT_MAX } from "./core/advisor/reportJudge.js";
 import { Daily } from "./core/daily.js";
-import { SaveStore, restoreMap } from "./core/save.js";
+import { SaveStore, VERSION, restoreMap } from "./core/save.js";
 import { decodeSave, encodeSave } from "./core/transfer.js";
 import { CameraRig } from "./render/cameraRig.js";
 import { PartLibrary } from "./render/partLibrary.js";
 import { PlacementPreview, StationView } from "./render/stationView.js";
 import { World } from "./render/world.js";
 import { Progress } from "./core/sim/progress.js";
+import { QUEST_KINDS } from "./core/sim/quests.js";
 import { Simulation } from "./core/sim/simulation.js";
 import { DebugHud } from "./ui/debugHud.js";
 import { PointerInput, hitLevel } from "./ui/input.js";
-import { REASONS } from "./ui/texts.js";
+import { QUESTS, REASONS } from "./ui/texts.js";
 import { UI } from "./ui/ui.js";
 import { Catalog } from "./core/world/catalog.js";
 import { Grid, footprint } from "./core/world/grid.js";
@@ -59,7 +60,8 @@ class Game {
     if (saved) {
       this.progress.load(saved.progress ?? {});
       this.daily.load(saved.daily);
-      restoreMap(this.map, this.progress, saved);
+      if (saved.version < VERSION) this.store.backup();
+      this.migrated = restoreMap(this.map, this.progress, saved);
     } else this.map.loadPreset(this.preset);
     this.audio.setMuted(!!saved?.muted);
 
@@ -133,7 +135,12 @@ class Game {
     setTimeout(() => this.audio.play("start"), 120);
     this.running = true;
     if (this.daily.report?.news) this.ui.news(this.daily.report.news);
-    if (!this.checkDate()) this.say(this.progress.dayDone ? "night" : "greet", { rank: this.progress.rankName }, true);
+    if (this.checkDate()) return;
+    if (this.migrated) {
+      this.say("rail_wide", {}, true);
+      if (this.migrated.refund) this.ui.toast(`かたづけた ぶんの 🪙${this.migrated.refund} が もどったよ`);
+      this.save();
+    } else this.say(this.progress.dayDone ? "night" : "greet", { rank: this.progress.rankName }, true);
   }
 
   bindEvents() {
@@ -161,6 +168,8 @@ class Game {
       this.requestSave();
     });
     bus.on("day:end", () => this.endDay());
+    bus.on("quest:new", () => { audio.play("quest"); this.say("quest", {}, true); });
+    bus.on("goal:done", () => this.say("goal_done", {}, true));
   }
 
   /** 師匠のひとこと。同じ助言をくり返しすぎないよう間隔をあける。 */
@@ -178,12 +187,36 @@ class Game {
     this.leaveEye();
     this.refreshNight();
     const { stats, day } = this.progress;
-    const event = stats.smiles >= 12 ? "report_great" : stats.smiles > 0 ? "report_good" : "report_start";
+    const event = this.progress.closing?.some((r) => r.profit < 0) ? "shop_red" : stats.smiles >= 12 ? "report_great" : stats.smiles > 0 ? "report_good" : "report_start";
     const comment = await this.advisor.comment(event, { ...stats, day });
     this.save();
-    await this.ui.lastTrain(day, stats, comment);
+    await this.ui.lastTrain(this.dayReport(), comment);
     this.dayEnding = false;
     this.say("night", {}, true);
+  }
+
+  /** きょうの えきちょうレポートの中身。夜の間は、何度開いても同じになる。 */
+  dayReport() {
+    const { day, stats, closing, helped, goal } = this.progress;
+    return { day, stats, shops: closing ?? [], helped, goal, finished: this.daily.finished };
+  }
+
+  // ---- 接客イベント ----
+
+  /** 「❗」のお客さんの相手をする。開いている間は時間が止まる。 */
+  async openQuest(p) {
+    const quest = this.sim.service.open(p);
+    if (!quest) return;
+    this.audio.play("tap");
+    this.clearPreview();
+    const result = await this.ui.quest(quest, p.type, (value) => {
+      const r = this.sim.service.answer(p, value);
+      this.audio.play(r.ok ? "happy" : "no");
+      return r;
+    });
+    if (!result) return;
+    this.save();
+    if (result.needsElevator) this.say("need_elevator", {}, true);
   }
 
   /** 空の色、ボタン、音を、営業中か夜間工事かに合わせる。 */
@@ -219,11 +252,11 @@ class Game {
   /** 「きょうの しごとを おわる」。 */
   async finishWork() {
     if (!this.running || !this.progress.dayDone) return;
-    const { time, early } = this.daily.finish(new Date());
+    const { early } = this.daily.finish(new Date());
     this.save();
     this.refreshNight();
     this.audio.play("happy");
-    await this.ui.finished(time, await this.advisor.comment(early ? "finish_early" : "finish"));
+    await this.ui.finished(this.dayReport(), await this.advisor.comment(early ? "finish_early" : "finish"));
   }
 
   // ---- きょうの ほうこく＆しゅくだい ----
@@ -267,6 +300,18 @@ class Game {
   debugNextDay() {
     if (!this.running || this.ui.modalOpen || this.dayEnding) return;
     this.startDay(this.daily.nextDay(new Date()));
+  }
+
+  /** 6種のイベントを順番に出して、すぐに開く。「あとで」で閉じると、お客さんの頭の上に「❗」が残る。 */
+  debugQuest() {
+    if (!this.running || this.ui.modalOpen || this.dayEnding) return;
+    if (this.progress.dayDone) return this.ui.toast("よるは おきゃくさんが いないよ");
+    this.questIndex = ((this.questIndex ?? -1) + 1) % QUEST_KINDS.length;
+    const kind = QUEST_KINDS[this.questIndex];
+    const p = this.sim.service.start(kind, true);
+    if (!p) { this.questIndex--; return this.ui.toast("おきゃくさんが くるまで まってね"); }
+    this.ui.toast(`${QUESTS[kind].icon} ${QUESTS[kind].title}`);
+    this.openQuest(p);
   }
 
   // ---- 操作 ----
@@ -343,7 +388,8 @@ class Game {
 
   showPreview(t) {
     this.target = t;
-    this.preview.show(this.catalog.get(this.partId), t, this.planAt(t), t.level);
+    const plan = this.planAt(t); // 線路は、近くの線路にそろった位置になる
+    this.preview.show(this.catalog.get(this.partId), { ...t, x: plan.x, z: plan.z }, plan, t.level);
   }
 
   clearPreview() {
@@ -455,6 +501,8 @@ class Game {
   }
 
   tap(ray, at) {
+    const asking = this.running && !this.rig.subject && !this.ui.modalOpen && this.view.questAt(at.x, at.y);
+    if (asking) return this.openQuest(asking); // どのモードでも、「❗」を先に見る
     if (!this.canEdit) return;
     if (this.mode === "place") {
       const t = this.locate(ray);
@@ -697,7 +745,7 @@ try {
   const game = new Game({ catalogJson, preset, lines });
   await game.init();
   if (new URLSearchParams(location.search).get("debug") === "1") {
-    game.hud = new DebugHud(game.renderer, game.audio, { testMode: (on) => game.setTestMode(on), night: () => game.debugNight(), nextDay: () => game.debugNextDay() });
+    game.hud = new DebugHud(game.renderer, game.audio, { testMode: (on) => game.setTestMode(on), night: () => game.debugNight(), nextDay: () => game.debugNextDay(), quest: () => game.debugQuest() });
     window.game = game;
   }
 } catch (e) {

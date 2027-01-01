@@ -89,6 +89,13 @@ export class NavGraph {
     });
   }
 
+  frontOf(pl) { return frontCells(this.map.part(pl), pl); }
+
+  /** ななめを使わずに歩いて行ける、となりのマス。 */
+  neighbors(f, x, z) {
+    return STEPS.filter((s) => !s.diag && this.canStep(f, x, z, s)).map((s) => ({ x: x + s.dx, z: z + s.dz }));
+  }
+
   canStep(f, x, z, step) {
     const m = this.map;
     if (!step.diag) return m.isWalkable(f, x + step.dx, z + step.dz) && !m.isEdgeBlocked(f, x, z, step.dir);

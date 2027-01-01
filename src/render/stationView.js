@@ -4,6 +4,7 @@ import { pickBubbles } from "./bubblePick.js";
 import { BADGE_SIZE, createBadge, createCoinText } from "./bubbles.js";
 import { COLORS, SOLID, canvasTexture, mat, setFaded } from "./materials.js";
 import { Crowd, personLook } from "./people.js";
+import { RAIL } from "./proceduralParts.js";
 import { ShapeBuilder } from "./shapeBuilder.js";
 import { createTrain } from "./trainModel.js";
 
@@ -148,9 +149,9 @@ export class StationView {
       base: shape((b) => b.box(mat("#aeb7bd"), 1, 1, 1)),
       pillar: shape((b) => b.box(mat("#d8d2c4"), 0.3, H + 0.8, 0.3)),
       rail: shape((b) => {
-        b.box(mat(COLORS.ballast), EXTEND, 0.14, 1.15);
-        for (let i = 0; i < EXTEND * 1.5; i++) b.box(mat(COLORS.sleeper), 0.24, 0.08, 0.92, -EXTEND / 2 + 0.33 + i / 1.5, 0.14);
-        for (const z of [-0.3, 0.3]) b.box(mat("#d5dde3"), EXTEND, 0.1, 0.07, 0, 0.22, z);
+        b.box(mat(COLORS.ballast), EXTEND, 0.14, RAIL.width);
+        for (let i = 0; i < EXTEND * 1.5; i++) b.box(mat(COLORS.sleeper), 0.26, 0.08, RAIL.sleeper, -EXTEND / 2 + 0.33 + i / 1.5, 0.14);
+        for (const z of [-RAIL.gauge, RAIL.gauge]) b.box(mat("#d5dde3"), EXTEND, 0.1, 0.09, 0, 0.22, z);
       }),
     };
     this.addInstances(this.levels.get(0), this.geo.base, base, ([x, z, h]) => M4.makeScale(1, h, 1).setPosition(x, -1, z));
@@ -442,7 +443,8 @@ export class StationView {
       }
 
       v.happy = Math.max(0, v.happy - dt);
-      v.want = shown ? (v.happy > 0 ? "thanks" : p.bubble) : null;
+      // 「❗」は、ほかの階を見ているときも出す。見のがさないように。
+      v.want = p.quest && p !== this.eye ? "quest" : shown ? (v.happy > 0 ? "thanks" : p.bubble) : null;
     }
     this.crowd.end();
     for (const [id, v] of this.people) {
@@ -472,6 +474,21 @@ export class StationView {
       }
       if (v.bubble) v.bubble.position.set(v.p.pos.x, v.p.pos.y + 1.7, v.p.pos.z);
     }
+  }
+
+  /** 画面の (x, y) の近くに出ている「❗」のお客さん。指で押しやすいよう、少し広めに見る。 */
+  questAt(x, y) {
+    let best = null, near = Infinity;
+    for (const v of this.people.values()) {
+      if (v.kind !== "quest" || !v.p.quest) continue;
+      V.copy(v.bubble.position).project(this.camera);
+      if (V.z > 1) continue;
+      // スプライトの原点は下のはしなので、半分だけ上がまん中になる。
+      const size = (v.bubble.scale.y / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) / 2) * innerHeight;
+      const d = Math.hypot(((V.x + 1) / 2) * innerWidth - x, ((1 - V.y) / 2) * innerHeight - size / 2 - y);
+      if (d < Math.max(30, size * 0.65) && d < near) { near = d; best = v.p; }
+    }
+    return best;
   }
 
   showThanks(p) {
@@ -602,7 +619,7 @@ export class PlacementPreview {
       this.ghosts.add(set);
       this.ghostSets.set(part.id, set);
     }
-    const good = plan.cells.filter((c) => c.ok);
+    const good = plan.units;
     for (const [id, set] of this.ghostSets) {
       set.visible = id === part.id;
       if (!set.visible) continue;

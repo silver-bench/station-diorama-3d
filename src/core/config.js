@@ -26,6 +26,18 @@ export const CONFIG = {
 
   day: { trainsPerDay: 4 },
 
+  /** お店に立ち寄る範囲（正面から歩いて何マスか）。近くを通った人が、カタログの lure の割合で買う。 */
+  shop: { radius: 3 },
+
+  /** 接客イベント。waitFor 秒たつと、お客さんはあきらめずに、そのまま歩き出す。同じ種類を levelEvery 回たすけると、問題が1段むずかしくなる。 */
+  service: {
+    perDay: [2, 3],
+    waitFor: 75,
+    levelEvery: 2,
+    smiles: 2,
+    coins: { clock: 25, change: 30, kanji: 20, count: 25, lost: 20, access: 30 },
+  },
+
   /** 1日1回の じこしんこく と、しごとを おわった 次の日のボーナス。 */
   daily: {
     claims: [

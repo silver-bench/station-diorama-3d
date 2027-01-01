@@ -1,4 +1,5 @@
 import { DIRS, frontCells, placementCenter } from "../world/grid.js";
+import { shopKey, shopReach } from "./shops.js";
 
 const QUEUE_GAP = 0.62;
 const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -6,13 +7,17 @@ const cellKey = (c) => `${c.f},${c.x},${c.z}`;
 
 /**
  * 乗客の AI。1 人は「目的地 goal」と「経路 path」を持ち、着いたら plan() で次を決める。
- * state: walk / link / ev / use / sit / wait / board / alight / stuck / leave
+ * state: walk / link / ev / use / sit / wait / board / alight / stuck / ask / leave
+ * ask は「❗」を出して、えきちょうを待っているところ（p.quest がある間）。
  */
 export class PassengerSystem {
   constructor({ map, nav, trains, elevators, progress, bus, config, random = Math.random }) {
     Object.assign(this, { map, nav, trains, elevators, progress, bus, random });
     this.grid = map.grid;
     this.cfg = config.passenger;
+    this.askTime = config.service.waitFor;
+    this.shopRadius = config.shop.radius;
+    this.reach = shopReach(map, nav, this.shopRadius);
     this.list = [];
     this.gates = new Map();
     this.nextId = 1;
@@ -35,11 +40,11 @@ export class PassengerSystem {
 
   // ---- 登場 ----
 
-  create(kind, cell, paid, pos) {
+  create(kind, cell, paid, pos, wanted = null) {
     const { types } = this.cfg;
     let r = this.random();
-    let type = "normal";
-    for (const [k, t] of Object.entries(types)) {
+    let type = wanted ?? "normal";
+    for (const [k, t] of wanted ? [] : Object.entries(types)) {
       if (r < t.weight) { type = k; break; }
       r -= t.weight;
     }
@@ -53,12 +58,14 @@ export class PassengerSystem {
       jx: (this.random() - 0.5) * 0.4, jz: (this.random() - 0.5) * 0.4,
       state: "stuck", stuckKind: null, stuckT: 0, holdT: 0, t: 0,
       goal: null, path: [], i: 0, bubble: null, crowdHelp: false, thanked: false, replan: false,
+      shopsSeen: new Set(), bought: false, quest: null, askT: 0,
     };
     this.list.push(p);
     return p;
   }
 
-  spawnBoarder() {
+  /** wanted を渡すと、その種類（"wheel" など）のお客さんにする。 */
+  spawnBoarder(wanted = null) {
     const exits = [];
     for (const pl of this.map.byBehavior("gate")) {
       if (this.map.part(pl).gate !== "exit") continue;
@@ -66,7 +73,7 @@ export class PassengerSystem {
     }
     if (!exits.length) return null;
     const cell = exits[Math.floor(this.random() * exits.length)];
-    const p = this.create("board", cell, false, this.grid.center(cell.f, cell.x, cell.z));
+    const p = this.create("board", cell, false, this.grid.center(cell.f, cell.x, cell.z), wanted);
     this.plan(p);
     return p;
   }
@@ -142,7 +149,49 @@ export class PassengerSystem {
     const path = this.nav.findPath({ ...p.cell, paid: p.paid }, cells, { noStairs: p.noStairs });
     // 改札を出入りしてまでは行かない。
     if (!path || path.steps.some((s) => s.link?.kind === "gate")) return false;
+    // 自販機は、遠すぎると あきらめる。人の通るところに置くほど使ってもらえる。
+    const part = this.map.part(this.map.placements.get(path.goal.pid));
+    if (path.cost > (part.effect.reach ?? Infinity)) return false;
     return this.setGoal(p, "use", [path.goal], { pid: path.goal.pid, seat: path.goal.seat, need });
+  }
+
+  /**
+   * お店の近くを通った。お店ごとに1回だけ、lure の割合で立ち寄る。買うのは1人1回まで。立ち寄るなら true。
+   * 通る人が多い場所のお店ほど、ためされる回数が増えて売上がのびる。
+   */
+  browse(p) {
+    if (p.bought || !["platform", "exit"].includes(p.goal?.type)) return false;
+    for (const pl of this.reach.get(this.grid.index(p.cell.f, p.cell.x, p.cell.z)) ?? []) {
+      if (p.shopsSeen.has(pl.id)) continue;
+      p.shopsSeen.add(pl.id);
+      const part = this.map.part(pl);
+      if (this.random() >= part.effect.lure) continue;
+      const taken = new Set(this.list.filter((q) => q !== p && q.goal?.pid === pl.id).map((q) => q.goal.seat));
+      const cells = frontCells(part, pl).map((c, seat) => ({ f: pl.floor, ...c, paid: p.paid, pid: pl.id, seat })).filter((c) => !taken.has(c.seat));
+      const path = cells.length && this.nav.findPath({ ...p.cell, paid: p.paid }, cells, { noStairs: p.noStairs });
+      if (!path || path.cost > this.shopRadius * 2 || path.steps.some((s) => s.link)) continue;
+      return this.setGoal(p, "use", [path.goal], { pid: pl.id, seat: path.goal.seat });
+    }
+    return false;
+  }
+
+  // ---- 接客イベント ----
+
+  /** その場で立ち止まり、「❗」を出して待つ。 */
+  ask(p, quest) {
+    this.release(p);
+    Object.assign(p, { quest, state: "ask", askT: 0, bubble: null, stuckKind: null });
+  }
+
+  /** 「❗」を消して、もとの行き先へもどる。 */
+  endAsk(p) {
+    p.quest = null;
+    if (p.state === "ask") this.plan(p);
+  }
+
+  do_ask(p, dt) {
+    p.askT += dt;
+    if (p.askT > this.askTime) this.endAsk(p);
   }
 
   goPlatform(p) {
@@ -219,13 +268,14 @@ export class PassengerSystem {
   leave(p) {
     this.release(p);
     p.state = "leave";
-    p.bubble = null;
+    p.bubble = p.quest = null;
   }
 
   remove(p) {
     this.release(p);
     const i = this.list.indexOf(p);
     if (i >= 0) this.list.splice(i, 1);
+    p.quest = null;
     p.gone = true;
   }
 
@@ -286,8 +336,7 @@ export class PassengerSystem {
 
   do_walk(p, dt) {
     if (p.replan) return this.plan(p);
-    // 歩いている間も、ほしい施設が使えるようになったら向かう。
-    if (p.need && p.goal?.type !== "use" && (p.kind === "alight" || p.paid) && this.checkNeed(p, dt)) return;
+    p.needT -= dt;
     const s = p.path[p.i];
     if (!s) return this.arrive(p);
     if (this.holdForGate(p)) {
@@ -299,6 +348,9 @@ export class PassengerSystem {
     if (this.moveTo(p, this.stepPoint(p, s), dt)) {
       p.cell = { f: s.f, x: s.x, z: s.z };
       p.i++;
+      // 歩いている間も、ほしい施設やお店が近くにあれば向かう。マスの途中で向きを変えると角にめりこむので、着いたときだけ。
+      if (p.need && p.goal?.type !== "use" && (p.kind === "alight" || p.paid) && this.checkNeed(p, 0)) return;
+      this.browse(p);
     }
   }
 
@@ -447,7 +499,7 @@ export class PassengerSystem {
         const { dx, dz } = DIRS[pl.rot];
         const c = this.grid.center(g.cell.f, g.cell.x, g.cell.z);
         p.seatPos = { x: c.x - dx * 0.95, y: c.y + 0.22, z: c.z - dz * 0.95 };
-        this.satisfy(p, part.effect);
+        this.satisfy(p, pl);
       } else {
         const c = placementCenter(this.grid, part, pl);
         p.lookAt = Math.atan2(c.x - p.pos.x, c.z - p.pos.z);
@@ -463,12 +515,14 @@ export class PassengerSystem {
     }
   }
 
-  satisfy(p, effect) {
+  satisfy(p, pl) {
+    const { effect, upkeep } = this.map.part(pl);
     if (effect.need === "ticket") p.wantsTicket = false;
-    else {
+    else if (effect.need) {
       p.need = null;
       p.bubble = null;
-    }
+    } else p.bought = true;
+    if (upkeep) this.progress.sell(shopKey(pl), effect.coins ?? 0);
     this.bus.emit("use", { p, need: effect.need });
     if (effect.smiles || effect.coins) this.thank(p, effect.smiles ?? 0, effect.coins ?? 0);
   }
@@ -479,7 +533,7 @@ export class PassengerSystem {
     this.face(p, p.lookAt, dt);
     p.t -= dt;
     if (p.t > 0) return;
-    this.satisfy(p, this.map.part(pl).effect);
+    this.satisfy(p, pl);
     this.plan(p);
   }
 
@@ -539,6 +593,7 @@ export class PassengerSystem {
   onMapChanged() {
     const linkIds = new Set(this.nav.links.map((l) => l.pid));
     for (const id of this.gates.keys()) if (!linkIds.has(id)) this.gates.delete(id);
+    this.reach = shopReach(this.map, this.nav, this.shopRadius);
     for (const p of [...this.list]) {
       if (["walk", "wait", "stuck"].includes(p.state)) {
         // 並んでいた人が、増えた改札のおかげで別の列へ移れたら感謝してくれる。
@@ -546,6 +601,12 @@ export class PassengerSystem {
         this.settle(p);
         this.plan(p);
         if (before && this.nextGate(p) && this.nextGate(p) !== before) p.crowdHelp = true;
+      } else if (p.state === "ask") {
+        // 足もとの床がなくなったときだけ、呼ぶのをやめて動く。
+        this.settle(p);
+        if (!this.nav.walkable(p.cell)) this.endAsk(p);
+      } else if (p.state === "use") {
+        if (!this.nav.walkable(p.cell)) this.plan(p); // お店の前の床がなくなった
       } else if (p.state === "link" || p.state === "ev") {
         if (!this.nav.hasLink(p.link.link)) this.dropFromLink(p);
         else p.replan = true;

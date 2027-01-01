@@ -1,5 +1,5 @@
 /**
- * 電車。左端から右端まで線路がつながった行ごとに 1 編成を走らせる。
+ * 電車。左端から右端まで線路がつながったところごとに 1 編成を走らせる。t.z は線路の中心の行。
  * phase: away → arriving → stopped → departing
  */
 export class TrainSystem {
@@ -30,8 +30,9 @@ export class TrainSystem {
   /** 停車位置とドアの場所を決める。ドアはかならずマスの中心にそろう。 */
   locate(t) {
     const { grid } = this.map;
+    const beside = this.map.railHalf + 1; // 線路の中心から、となりのホームの行まで
     const xs = [];
-    for (let x = 0; x < grid.width; x++) for (const s of [-1, 1]) if (this.isEdge(t.f, x, t.z + s)) xs.push(grid.worldX(x));
+    for (let x = 0; x < grid.width; x++) for (const s of [-1, 1]) if (this.isEdge(t.f, x, t.z + s * beside)) xs.push(grid.worldX(x));
     const { cars, carLength, doorOffsets } = this.cfg;
     const half = (cars * carLength) / 2;
     const mid = xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0;
@@ -53,7 +54,8 @@ export class TrainSystem {
       for (const off of doorOffsets) {
         const x = grid.cellAt(cx + off, 0).x;
         for (const s of [-1, 1]) {
-          if (this.isEdge(t.f, x, t.z + s)) t.doors.push({ car, x, z: t.z + s, side: s, f: t.f });
+          const z = t.z + s * beside;
+          if (this.isEdge(t.f, x, z)) t.doors.push({ car, x, z, side: s, f: t.f });
         }
       }
     }

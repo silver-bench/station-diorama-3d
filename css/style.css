@@ -66,6 +66,7 @@ i { font-style: normal; }
 .part img { width: 54px; height: 54px; pointer-events: none; }
 .part b { font-size: 13px; line-height: 1.25; min-height: 32px; display: grid; place-items: center; text-align: center; word-break: keep-all; }
 .part span { font-size: 15px; }
+.part small { font-size: 10px; line-height: 1.2; color: var(--sub); white-space: nowrap; }
 .part[aria-pressed="true"] { background: var(--green-soft); border-color: var(--green); }
 .part.poor span { color: var(--red); }
 .part.poor img { opacity: .45; }
@@ -136,6 +137,64 @@ body.night, html:has(body.night) { background: #25386b; }
 #sendReport:disabled { opacity: .5; }
 .newsline { margin: 0 0 8px; padding: 10px 14px; border-radius: 14px; background: #24323c; color: #fff; font-size: 16px; line-height: 1.5; text-align: left; }
 
+/* ことばの とちゅうで おりかえさない（入りきらない長い語だけ切る） */
+#card, #masterText { word-break: keep-all; overflow-wrap: anywhere; }
+
+/* 接客イベント */
+#card .talk .face { background: #eaf4fb; }
+#card .hint { margin: 0 0 14px; padding: 10px 14px; border-radius: 14px; background: #e6f2fd; border: 3px solid #8fc2ee; font-size: 17px; line-height: 1.55; text-align: left; }
+#card .clock { display: block; width: min(210px, 52vw); margin: 0 auto 14px; }
+.options { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-bottom: 16px; }
+.options button { flex: 1 1 130px; min-height: 62px; padding: 6px 10px; border-radius: 18px; background: #fff; border: 4px solid var(--blue); font-size: 21px; white-space: nowrap; box-shadow: 0 4px 0 #bcd3ea; }
+.options button.missed { border-color: var(--line); background: #f1f4f6; color: var(--sub); box-shadow: none; }
+.options.signs button { flex: 1 1 90px; min-height: 96px; background: var(--green); color: #fff; border-color: #0b5a34; font-size: 46px; letter-spacing: .06em; }
+.options.signs button.missed { background: #b9c9c0; border-color: #a3b5ab; }
+.options.items button { flex: 1 1 88px; max-width: 150px; padding: 8px; background: #eef5f8; }
+.options.items svg { display: block; width: 100%; max-height: 112px; }
+.options.items button.missed svg { opacity: .35; }
+.crowd { display: grid; gap: 6px; margin: 0 0 14px; text-align: left; }
+.crowd div { display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 12px; background: #eef5f8; }
+.crowd b { flex: none; width: 3.6em; font-size: 15px; }
+.crowd span { font-size: 19px; line-height: 1.2; word-break: break-all; }
+.crowd .off { background: #fdeeea; } .crowd .on { background: var(--green-soft); }
+.change { margin-bottom: 16px; }
+.tray { min-height: 104px; padding: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-content: center; justify-content: center; border-radius: 18px; background: #27604a; box-shadow: inset 0 3px 8px rgba(0, 0, 0, .35); }
+#card .tray > small { color: #e6fff2; align-self: center; }
+.yen { width: 66px; height: 66px; padding: 0; border-radius: 50%; display: grid; place-content: center; line-height: 1; border: 4px solid; box-shadow: 0 3px 0 rgba(36, 50, 60, .3); }
+.yen b { font-size: 21px; } #card .yen small { margin-top: 2px; font-size: 11px; color: inherit; }
+.yen.c100 { background: #e9eef2; border-color: #a9b6c0; color: #33444f; }
+.yen.c50 { width: 60px; height: 60px; background: #dbe4ea; border-color: #8697a3; color: #33444f; border-style: double; border-width: 7px; }
+.yen.c10 { background: #d9945a; border-color: #a5622d; color: #3f1f07; }
+.tray .yen { width: 46px; height: 46px; border-width: 3px; } .tray .yen b { font-size: 15px; } #card .tray .yen small { font-size: 9px; margin-top: 0; }
+.supply { display: flex; gap: 18px; justify-content: center; align-items: center; margin: 12px 0; }
+.pay { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 18px; }
+#trayTotal { font-size: 25px; font-variant-numeric: tabular-nums; }
+#giveCoins { min-height: 56px; padding: 0 28px; border-radius: 28px; background: var(--orange); color: #3a1d00; font-size: 20px; }
+#giveCoins:disabled { opacity: .45; }
+#card .reward { margin: 4px 0 18px; font-size: 27px; color: #b35c00; }
+
+/* きょうの えきちょうレポート */
+.report { padding: 12px 14px; border: 3px solid var(--green); border-radius: 18px; background: #fbfefc; text-align: left; }
+.report h3 { margin: 0 0 8px; font-size: 17px; text-align: center; }
+.report h4 { margin: 12px 0 5px; font-size: 15px; color: var(--green); }
+.report .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.report .stats span { display: flex; justify-content: space-between; align-items: center; padding: 5px 10px; border-radius: 10px; background: #eef5f8; font-size: 14px; white-space: nowrap; }
+.report .stats b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.report ul { margin: 0; padding: 0; list-style: none; }
+.report li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 10px; padding: 5px 2px; border-bottom: 2px dashed var(--line); font-size: 15px; }
+.report li span { margin-left: auto; font-size: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.report strong { font-size: 19px; color: var(--green); } .report .red strong, .report strong.red { color: var(--red); }
+.report p { margin: 6px 0 0; font-size: 15px; line-height: 1.5; } .report .total { text-align: right; }
+.report .empty { color: var(--sub); font-size: 14px; }
+.report .goal { padding: 7px 12px; border-radius: 12px; background: #fff3c9; }
+.helped { display: flex; flex-wrap: wrap; gap: 6px; }
+.helped span { padding: 5px 11px; border-radius: 14px; background: #fff3c9; font-size: 15px; white-space: nowrap; }
+.stamp { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 7px 12px; border: 3px dashed var(--line); border-radius: 14px; color: var(--sub); font-size: 14px; }
+.stamp i { font-size: 32px; line-height: 1; filter: grayscale(1); opacity: .35; }
+.stamp.on { border: 3px solid var(--red); color: var(--red); background: #fff5f3; font-size: 17px; } .stamp.on i { font-size: 42px; filter: none; opacity: 1; transform: rotate(-10deg); }
+/* レポートが長いときも、下のボタンはいつも見える */
+.report ~ .buttons { position: sticky; bottom: -24px; margin: 0 -24px -24px; padding: 10px 24px 20px; background: linear-gradient(rgba(255, 255, 255, 0), #fff 14px); }
+
 #card .code { display: block; width: 100%; margin: 0 0 14px; padding: 10px; border: 3px solid var(--line); border-radius: 14px; font: 16px/1.4 monospace; resize: none; word-break: break-all;
   -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 #card .copy { margin-bottom: 18px; background: var(--green-soft); }
@@ -199,6 +258,16 @@ body.night, html:has(body.night) { background: #25386b; }
   #card h2 { font-size: 22px; margin-bottom: 8px; } #card .big { font-size: 46px; } #card p.strong { font-size: 16px; }
   #card table { font-size: 16px; } #card td { padding: 6px 4px; } #card td:last-child { font-size: 20px; white-space: nowrap; }
   #card .talk p { font-size: 16px; }
+  #card .talk { margin-bottom: 12px; padding-top: 10px; gap: 8px; }
+  #card .hint { font-size: 15px; padding: 8px 12px; margin-bottom: 10px; }
+  .options { gap: 8px; margin-bottom: 12px; } .options button { flex-basis: 104px; font-size: 18px; min-height: 56px; padding: 4px 6px; }
+  .options.signs button { min-height: 84px; font-size: 40px; flex-basis: 80px; } .options.items button { flex-basis: 76px; padding: 5px; }
+  .crowd span { font-size: 16px; }
+  .report { padding: 9px 10px; border-radius: 14px; } .report h3 { font-size: 15px; } .report h4 { margin-top: 9px; }
+  .report .stats span { padding: 4px 7px; font-size: 12px; } .report .stats b { font-size: 15px; }
+  .report li span { font-size: 13px; } .report strong { font-size: 17px; }
+  .report ~ .buttons { bottom: -16px; margin: 0 -14px -16px; padding: 8px 14px 14px; }
+  .part small { font-size: 8px; }
   .claims button { min-height: 48px; padding: 4px 12px; font-size: 15px; }
   .moods { gap: 5px; } .moods button { min-height: 46px; font-size: 12px; padding: 2px; }
   #news { font-size: 14px; } #news b { padding: 0 8px; }

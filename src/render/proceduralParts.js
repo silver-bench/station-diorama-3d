@@ -35,6 +35,9 @@ const textMat = (key, w, h, bg, fg, text, size, extra, glow = 0.25) => textureMa
   g.fillStyle = fg; fitText(g, text, w / 2, h / 2, w * 0.9, size);
 }, glow);
 
+/** 線路の寸法。gauge は中心からレールまで、sleeper はまくらぎの長さ。マップ外の線路と電車の車輪も、これに合わせる。 */
+export const RAIL = { width: 3, gauge: 0.62, sleeper: 2.2 };
+
 const PARTS = {
   floor_normal(b) { b.box(tileMat(), 1, 0.2, 1); },
 
@@ -45,15 +48,15 @@ const PARTS = {
   },
 
   rail_straight(b, { size }) {
-    const len = size[0];
-    b.box(mat(C.ballast), len, 0.14, 1);
-    for (let i = 0; i < len * 6; i++) {
+    const [len, width] = size;
+    b.box(mat(C.ballast), len, 0.14, width);
+    for (let i = 0; i < len * 12; i++) {
       const r = (n) => ((Math.sin(i * 12.9 + n * 78.2) * 43758.5) % 1 + 1) % 1;
-      b.box(mat(i % 2 ? "#968a7d" : "#bcb1a3"), 0.1 + r(1) * 0.08, 0.05, 0.1 + r(2) * 0.06, (r(3) - 0.5) * (len - 0.2), 0.13, (r(4) - 0.5) * 0.85);
+      b.box(mat(i % 2 ? "#968a7d" : "#bcb1a3"), 0.1 + r(1) * 0.08, 0.05, 0.1 + r(2) * 0.06, (r(3) - 0.5) * (len - 0.2), 0.13, (r(4) - 0.5) * (width - 0.15));
     }
     const n = Math.round(len * 1.5);
-    for (let i = 0; i < n; i++) b.box(mat(C.sleeper), 0.24, 0.08, 0.92, -len / 2 + (i + 0.5) * (len / n), 0.14);
-    for (const z of [-0.3, 0.3]) b.box(mat("#d5dde3"), len, 0.1, 0.07, 0, 0.22, z);
+    for (let i = 0; i < n; i++) b.box(mat(C.sleeper), 0.26, 0.08, RAIL.sleeper, -len / 2 + (i + 0.5) * (len / n), 0.14);
+    for (const z of [-RAIL.gauge, RAIL.gauge]) b.box(mat("#d5dde3"), len, 0.1, 0.09, 0, 0.22, z);
   },
 
   fence_rail(b) {
@@ -138,6 +141,50 @@ const PARTS = {
     }, 0.75), 0.74, 0.88, 0, 1.24, 0.275);
     b.box(mat(C.dark), 0.56, 0.24, 0.03, -0.06, 0.24, 0.265).box(mat("#9fb0bb"), 0.5, 0.06, 0.05, -0.06, 0.42, 0.27);
     b.box(mat(C.steel), 0.1, 0.22, 0.03, 0.34, 0.5, 0.265);
+  },
+
+  // ばいてん：しまの ひさしと、おかしや しんぶんが ならぶ台
+  kiosk_shop(b) {
+    b.box(mat("#2f86e0"), 1.92, 0.82, 0.5, 0, 0, 0.1).box(mat("#f4f8fb"), 1.94, 0.06, 0.62, 0, 0.82, 0.12);
+    b.box(mat("#e9f1f6"), 1.88, 2.05, 0.1, 0, 0, -0.42);
+    for (const x of [-0.89, 0.89]) b.box(mat("#e9f1f6"), 0.08, 1.88, 0.76, x, 0, -0.06);
+    b.panel(textureMat("snacks", 224, 96, (g) => {
+      g.fillStyle = "#fff6df"; g.fillRect(0, 0, 224, 96);
+      const cs = ["#ff7b54", "#ffd23f", "#6cc24a", "#38a3f1", "#e35d9a", "#8d5a34", "#b388eb"];
+      for (let r = 0; r < 2; r++) {
+        for (let i = 0; i < 9; i++) { g.fillStyle = cs[(i * 3 + r * 2) % 7]; g.fillRect(6 + i * 24, 8 + r * 46, 19, 30); g.fillStyle = "#ffffffaa"; g.fillRect(9 + i * 24, 17 + r * 46, 13, 8); }
+        g.fillStyle = "#b98b5a"; g.fillRect(0, 40 + r * 46, 224, 5);
+      }
+    }, 0.6), 1.7, 0.74, 0, 1.32, -0.36);
+    ["#ffffff", "#ffe27a", "#ff9ecb", "#bdf0ff"].forEach((c, i) => b.box(mat(c), 0.3, 0.12 + (i % 2) * 0.07, 0.3, -0.62 + i * 0.41, 0.88, 0.16));
+    for (let i = 0; i < 8; i++) b.add(mat(i % 2 ? "#ffffff" : "#e8453c"), new THREE.BoxGeometry(0.245, 0.05, 0.62), -0.8575 + i * 0.245, 1.96, 0.2, 0.32, 0, 0);
+    b.box(mat("#1f5fae"), 1.94, 0.4, 0.12, 0, 2.05, -0.1);
+    const sign = textMat("kiosk", 256, 52, "#1f5fae", "#fff", "ばいてん", 40, null, 0.5);
+    b.panel(sign, 1.86, 0.36, 0, 2.25, -0.035).panel(sign, 1.86, 0.36, 0, 2.25, -0.165, Math.PI);
+  },
+
+  // えきそば：木の店がまえに、のれんと カウンター。なべから ゆげが出る
+  soba_shop(b) {
+    b.box(mat("#8a5a34"), 2.84, 2.1, 0.1, 0, 0, -0.9);
+    for (const x of [-1.38, 1.38]) b.box(mat("#8a5a34"), 0.1, 2.1, 1.3, x, 0, -0.3);
+    for (const x of [-1.38, 1.38]) b.box(mat("#6e4526"), 0.14, 2.1, 0.14, x, 0, 0.38);
+    b.box(mat("#a9713f"), 2.66, 0.86, 0.34, 0, 0, 0.26).box(mat("#e7c08a"), 2.84, 0.07, 0.56, 0, 0.86, 0.34);
+    b.box(mat("#fff1cf", { glow: 0.35 }), 2.66, 1.1, 0.02, 0, 0.9, -0.84);
+    b.cyl(mat(C.steelDark), 0.24, 0.34, -0.85, 0.72, -0.35, 14).cyl(mat("#f3f6f8"), 0.2, 0.03, -0.85, 1.06, -0.35, 14);
+    for (const [x, y, r] of [[-0.85, 1.22, 0.1], [-0.78, 1.38, 0.12], [-0.9, 1.56, 0.09]]) b.add(mat("#ffffff", { glow: 0.3 }), new THREE.SphereGeometry(r, 8, 6), x, y, -0.35);
+    for (const x of [-0.7, 0.1, 0.9]) {
+      b.add(mat("#d8402f"), new THREE.CylinderGeometry(0.15, 0.09, 0.12, 14), x, 0.99, 0.4);
+      b.cyl(mat("#f0d9a0"), 0.125, 0.015, x, 1.045, 0.4, 14).cyl(mat("#5fae57"), 0.04, 0.02, x + 0.04, 1.055, 0.42, 8);
+    }
+    b.add(mat("#4b5560"), new THREE.BoxGeometry(3, 0.08, 1.5), 0, 2.2, -0.16, 0.1, 0, 0);
+    const noren = textureMat("noren", 320, 64, (g) => {
+      g.fillStyle = "#1d3f78"; g.fillRect(0, 0, 320, 64);
+      g.fillStyle = "#0f2a55"; for (const x of [79, 159, 239]) g.fillRect(x, 14, 3, 50);
+      g.fillStyle = "#fff"; ["え", "き", "そ", "ば"].forEach((c, i) => fitText(g, c, 40 + i * 80, 34, 70, 44));
+    }, 0.45);
+    b.panel(noren, 2.7, 0.54, 0, 1.82, 0.56).panel(noren, 2.7, 0.54, 0, 1.82, 0.54, Math.PI);
+    b.bar(mat("#6e4526"), 0.03, [-1.45, 2.09, 0.55], [1.45, 2.09, 0.55]);
+    b.cyl(mat("#ff6a4d", { glow: 0.45 }), 0.13, 0.32, 1.3, 1.5, 0.62, 12).cyl(mat(C.dark), 0.08, 0.38, 1.3, 1.47, 0.62, 10);
   },
 
   bench_std(b) {

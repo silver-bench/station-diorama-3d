@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 import { SaveStore } from "../src/core/save.js";
 import { CONFIG, EventBus, Progress, StationMap, catalog, setup, step } from "./helpers.mjs";
 
-test("カタログに必須パーツ 12 種がある", () => {
-  assert.equal(catalog.parts.length, 12);
+test("カタログに必須パーツ 14 種がある", () => {
+  assert.equal(catalog.parts.length, 14);
+  assert.deepEqual(catalog.get("rail_straight").size, [4, 3]);
   assert.deepEqual([...new Set(catalog.parts.map((p) => p.behavior))].sort(), ["decor", "gate", "rail", "rest", "shop", "vertical", "walkable"]);
 });
 

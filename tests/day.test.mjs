@@ -29,7 +29,9 @@ test("電車 4本で営業が終わり、夜は電車もお客さんも来ない
 
 test("路線がいくつあっても、1日の電車は合わせて 4本", () => {
   const g = setup({ autoDay: false });
-  for (const z of [1, 12, 14]) for (let x = 0; x < 24; x += 4) g.map.add("rail_straight", 0, x, z, 0, 0);
+  g.progress.load({ smiles: 50 }); // 32×24
+  g.sim.syncArea();
+  for (const z of [15, 18, 21]) for (let x = 0; x < 32; x += 4) g.map.add("rail_straight", 0, x, z, 0, 0);
   g.sim.mapChanged();
   assert.equal(g.sim.trains.trains.length, 4);
   let arrived = 0, departed = 0;

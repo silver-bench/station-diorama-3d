@@ -8,6 +8,7 @@ const SOUNDS = {
   gate: [[2093, 0, 0.09, "square", 0.05]],
   coin: [[987.77, 0, 0.09, "square", 0.06], [1318.5, 0.08, 0.28, "square", 0.06]],
   happy: [[N.G5, 0, 0.16, "triangle"], [N.C6, 0.1, 0.16, "triangle"], [N.E6, 0.2, 0.35, "triangle"]],
+  quest: [[N.E6, 0, 0.14, "triangle"], [N.E6, 0.18, 0.14, "triangle"], [N.G6, 0.36, 0.4, "triangle"]],
   place: [[330, 0, 0.09, "triangle", 0.3], [494, 0.06, 0.16, "triangle", 0.25]],
   erase: [[420, 0, 0.1, "triangle", 0.25], [280, 0.08, 0.18, "triangle", 0.25]],
   tap: [[720, 0, 0.06, "sine", 0.14]],

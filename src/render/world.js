@@ -116,7 +116,7 @@ function buildWorks({ x0, z0, x1, z1, x2, z2 }, rows) {
     g.fillStyle = "#26282b";
     for (let x = -32; x < w; x += 32) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + 16, h); g.lineTo(x + 48, 0); g.lineTo(x + 32, 0); g.fill(); }
   }, 0.2);
-  const onRail = (z) => rows.some((r) => Math.abs(r - z) < 0.9);
+  const onRail = (z) => rows.some((r) => Math.abs(r - z) < 1.9); // 線路は幅3マス
   const fence = (x, z, ry) => {
     const c = Math.cos(ry), s = Math.sin(ry);
     const put = (m, w, h, d, dx, y, dz = 0) => b.add(m, new THREE.BoxGeometry(w, h, d), x + dx * c + dz * s, Y + y + h / 2, z - dx * s + dz * c, 0, ry);
@@ -151,7 +151,7 @@ function buildWorks({ x0, z0, x1, z1, x2, z2 }, rows) {
   // 線路と電車にかさならない場所に立てる。
   if (x2 > x1) {
     // 2階の建物にかくれにくい、手前のほうから探す。
-    const free = [z1 - 2, z1 - 5, (z0 + z1) / 2 - 3].find((z) => !rows.some((r) => Math.abs(r - z) < 1.6)) ?? z1 - 1;
+    const free = [z1 - 2, z1 - 5, (z0 + z1) / 2 - 3].find((z) => !rows.some((r) => Math.abs(r - z) < 2.6)) ?? z1 - 1;
     board((x1 + x2) / 2 + 0.2, free, Math.min(6, x2 - x1 - 0.7));
   }
   if (z2 > z1) board((x0 + x1) / 2, (z1 + z2) / 2, 6);

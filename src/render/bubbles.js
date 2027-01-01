@@ -4,7 +4,8 @@ import { canvasTexture } from "./materials.js";
 export const BADGE_SIZE = 0.042; // カメラから 1m の面での大きさ（画面の高さの約 6%）
 const COIN_SIZE = [0.084, 0.028];
 
-const ICONS = { crowd: "💢", stairs: "💦", thirst: "🥤", rest: "🪑", noroute: "❓", thanks: "😊" };
+const ICONS = { crowd: "💢", stairs: "💦", thirst: "🥤", rest: "🪑", noroute: "❓", thanks: "😊", quest: "!" };
+const QUEST_SCALE = 1.5; // 「❗」は、見つけやすく押しやすいように大きくする
 
 const cache = new Map();
 function material(key, w, h, draw) {
@@ -22,16 +23,18 @@ function sprite(mat, w, h) {
 
 /** お客さんの頭の上に出す、アイコンだけの丸いバッジ。画面上でいつも同じ大きさに見える。 */
 export function createBadge(kind, scale) {
-  const good = kind === "thanks";
+  const good = kind === "thanks", quest = kind === "quest";
   const mat = material(kind, 128, 128, (g) => {
-    g.fillStyle = good ? "#fff6c9" : "#ffffff";
-    g.strokeStyle = good ? "#ffb52e" : "#4a90d9";
+    g.fillStyle = quest ? "#ffdf3d" : good ? "#fff6c9" : "#ffffff";
+    g.strokeStyle = quest ? "#e8453c" : good ? "#ffb52e" : "#4a90d9";
     g.lineWidth = 8;
     g.beginPath(); g.arc(64, 64, 58, 0, Math.PI * 2); g.fill(); g.stroke();
     g.fillStyle = "#26323b"; g.font = "72px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    if (quest) { g.fillStyle = "#e0342b"; g.font = "bold 96px sans-serif"; }
     g.fillText(ICONS[kind], 64, 69);
   });
-  return sprite(mat, BADGE_SIZE * scale, BADGE_SIZE * scale);
+  const size = BADGE_SIZE * scale * (quest ? QUEST_SCALE : 1);
+  return sprite(mat, size, size);
 }
 
 /** 「+10🪙」のように、うかんで消える文字。 */

@@ -1,5 +1,5 @@
 // データひきつぎの文字列。「版の接頭辞 + UTF-8 の JSON を Base64 にしたもの」。
-import { VERSION } from "./save.js";
+import { VERSION, isKnownVersion } from "./save.js";
 
 const PREFIX = "EKIDIO1:";
 const MAX_LENGTH = 1_000_000;
@@ -16,10 +16,11 @@ export function decodeSave(text) {
     if (code.length > MAX_LENGTH || !code.startsWith(PREFIX)) return null;
     const bytes = Uint8Array.from(atob(code.slice(PREFIX.length)), (c) => c.charCodeAt(0));
     const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-    const ok = data?.version === VERSION && Array.isArray(data.placements) && typeof data.progress === "object" && data.progress !== null;
+    const ok = isKnownVersion(data?.version) && Array.isArray(data.placements) && typeof data.progress === "object" && data.progress !== null;
     if (!ok) return null;
     // area と daily は、古い版のデータにはない。中身は読み込むときに調べる。
-    const { placements, progress, muted, area, daily } = data;
-    return { placements, progress, muted: !!muted, ...(area && { area }), ...(daily && { daily }) };
+    const { version, placements, progress, muted, area, daily } = data;
+    // 古い版なら、版も残す。読み直したときに、線路が幅3マスに直る。
+    return { ...(version < VERSION && { version }), placements, progress, muted: !!muted, ...(area && { area }), ...(daily && { daily }) };
   } catch { return null; }
 }
