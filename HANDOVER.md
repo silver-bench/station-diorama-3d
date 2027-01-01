@@ -2,7 +2,7 @@
 
 ## 現在のフェーズ（2027-01-01）
 
-Step 1 のプロトタイプを `CLAUDE.md` の規約に合わせる改修が完了。**`git push` はしていない**（GitHub Pages には未反映）。
+Step 1 のプロトタイプを `CLAUDE.md` の規約に合わせる改修が完了し、`main` へ push して GitHub Pages に反映する（利用者の指示）。
 
 ### 完了
 
