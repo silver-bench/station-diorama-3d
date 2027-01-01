@@ -43,38 +43,20 @@
 
   <div id="right">
     <div id="floors" class="segment" role="group" aria-label="みる かい"></div>
-    <button id="eyeBtn" class="pill" type="button">👀 おきゃくさんの め</button>
     <div class="row">
-      <button id="homeBtn" class="pill" type="button">🎥 もどす</button>
-      <button id="muteBtn" class="pill" type="button"></button>
-      <button id="resetBtn" class="pill" type="button">🔄 さいしょから</button>
-      <button id="menuBtn" class="pill" type="button">📋 データひきつぎ</button>
+      <button id="eyeBtn" class="pill" type="button" aria-label="おきゃくさんの めせん">👁️ めせん</button>
+      <button id="undoBtn" class="pill" type="button" disabled>↩️ もどす</button>
+      <button id="menuBtn" class="pill" type="button">⚙️ メニュー</button>
     </div>
   </div>
 
   <div id="toast" role="status"></div>
+  <div id="cost" hidden></div>
 
   <div id="bottom">
-    <div id="draft" role="group" aria-label="かりおきの ちょうせい" hidden>
-      <div id="draftHead"><b>かりおき ちゅう</b><span id="draftName"></span></div>
-      <div id="draftMsg" role="status"></div>
-      <div id="draftPad">
-        <div id="arrows">
-          <button type="button" data-move="up"><i>⬆️</i>うえ</button>
-          <button type="button" data-move="left"><i>⬅️</i>ひだり</button>
-          <button type="button" data-move="down"><i>⬇️</i>した</button>
-          <button type="button" data-move="right"><i>➡️</i>みぎ</button>
-        </div>
-        <div id="draftActions">
-          <button type="button" id="draftRotate">🔄 かいてん</button>
-          <button type="button" id="draftOk">✅ ここにおく</button>
-          <button type="button" id="draftCancel">❌ やめる</button>
-        </div>
-      </div>
-    </div>
     <div id="build" hidden>
       <div id="cards"></div>
-      <button id="rotateBtn" type="button"><i>↻</i>かいてん</button>
+      <button id="rotateBtn" type="button"><i>🔄</i>かいてん</button>
     </div>
     <div id="modes" role="group" aria-label="モード">
       <button type="button" data-mode="look"><i>👁️</i><b>みる</b><small>カメラ</small></button>

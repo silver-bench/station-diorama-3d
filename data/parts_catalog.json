@@ -1,10 +1,10 @@
 {
   "version": 1,
   "parts": [
-    { "id": "floor_normal", "name": "きほんの ゆか", "size": [1, 1], "behavior": "walkable", "cost": 0, "yOffset": -0.2, "model": null },
-    { "id": "platform_edge", "name": "ホームの はし", "size": [1, 1], "behavior": "walkable", "cost": 10, "yOffset": -0.2, "boarding": true, "model": null },
-    { "id": "rail_straight", "name": "せんろ", "size": [4, 1], "behavior": "rail", "cost": 10, "yOffset": -1, "floors": [0], "rotations": [0], "model": null },
-    { "id": "fence_rail", "name": "てすり・さく", "size": [1, 1], "behavior": "decor", "slot": "edge", "cost": 10, "model": null },
+    { "id": "floor_normal", "name": "きほんの ゆか", "size": [1, 1], "behavior": "walkable", "drag": "rect", "cost": 0, "yOffset": -0.2, "model": null },
+    { "id": "platform_edge", "name": "ホームの はし", "size": [1, 1], "behavior": "walkable", "drag": "rect", "cost": 10, "yOffset": -0.2, "boarding": true, "model": null },
+    { "id": "rail_straight", "name": "せんろ", "size": [4, 1], "behavior": "rail", "drag": "line", "cost": 10, "yOffset": -1, "floors": [0], "rotations": [0, 1], "model": null },
+    { "id": "fence_rail", "name": "てすり・さく", "size": [1, 1], "behavior": "decor", "slot": "edge", "drag": "line", "cost": 10, "model": null },
     { "id": "stairs_std", "name": "かいだん", "size": [2, 6], "behavior": "vertical", "cost": 40, "link": "stairs", "span": 2, "model": null },
     { "id": "elevator_std", "name": "エレベーター", "size": [2, 2], "behavior": "vertical", "cost": 150, "link": "elevator", "span": "all", "model": null },
     { "id": "ticket_gate", "name": "じどうかいさつ", "size": [1, 2], "behavior": "gate", "gate": "ticket", "cost": 80, "effect": { "coins": 10 }, "model": null },

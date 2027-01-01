@@ -1,10 +1,15 @@
 import * as THREE from "three";
 
 const TAP_MOVE = 12;
+const at = (e) => ({ x: e.clientX, y: e.clientY, touch: e.pointerType !== "mouse" });
 
-/** キャンバス上のポインター操作。タップか、ドラッグか、2本指かを見分ける。 */
+/**
+ * キャンバス上のポインター操作。タップか、ドラッグか、2本指かを見分ける。
+ * press（押した）→ drag（動かしている間）→ drop（はなした）。動かさずにはなしたら tap。
+ * at は { x, y, touch }。leave は、画面の外へ出たときと、2本指や中断で取りやめるとき。
+ */
 export class PointerInput {
-  constructor(canvas, camera, { hover, tap, leave }) {
+  constructor(canvas, camera, { hover, press, drag, drop, tap, leave }) {
     this.canvas = canvas;
     this.camera = camera;
     this.ray = new THREE.Raycaster();
@@ -16,17 +21,19 @@ export class PointerInput {
       this.active.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: false });
       if (this.active.size > 1) { this.multi = true; leave(); return; }
       this.multi = false;
-      hover(this.aim(e));
+      press(this.aim(e));
     });
     canvas.addEventListener("pointermove", (e) => {
       const a = this.active.get(e.pointerId);
       if (a && Math.hypot(e.clientX - a.x, e.clientY - a.y) > TAP_MOVE) a.moved = true;
-      if (!this.multi && (a || e.pointerType === "mouse")) hover(this.aim(e));
+      if (this.multi) return;
+      if (a?.moved) drag(this.aim(e), at(e));
+      else if (a || e.pointerType === "mouse") hover(this.aim(e));
     });
     canvas.addEventListener("pointerup", (e) => {
       const a = this.active.get(e.pointerId);
       this.active.delete(e.pointerId);
-      if (a && !a.moved && !this.multi) tap(this.aim(e));
+      if (a && !this.multi) (a.moved ? drop : tap)(this.aim(e), at(e));
     });
     canvas.addEventListener("pointercancel", (e) => { this.active.delete(e.pointerId); leave(); });
     canvas.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") leave(); });

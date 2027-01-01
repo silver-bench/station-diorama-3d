@@ -22,7 +22,7 @@ export class TrainSystem {
         let full = true;
         for (let x = 0; x < grid.width && full; x++) {
           const pl = this.map.floorAt(f, x, z);
-          full = !!pl && this.map.part(pl).behavior === "rail";
+          full = !!pl && this.map.part(pl).behavior === "rail" && pl.rot % 2 === 0; // たて向きの線路は走れない
         }
         if (full) found.push({ f, z });
       }

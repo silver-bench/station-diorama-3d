@@ -44,7 +44,8 @@ i { font-style: normal; }
 .segment button { min-width: 62px; min-height: 48px; padding: 0 12px; border-radius: 12px; background: none; font-size: 19px; }
 .segment button[aria-pressed="true"] { background: var(--blue); color: #fff; }
 .pill { min-height: 46px; padding: 0 15px; border-radius: 23px; background: var(--paper); box-shadow: var(--shadow); font-size: 16px; white-space: nowrap; }
-.row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; max-width: 320px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.pill:disabled { color: #9aa8b1; background: rgba(255, 255, 255, .7); cursor: default; }
 
 #bottom { position: absolute; left: 0; right: 0; bottom: max(var(--pad), env(safe-area-inset-bottom)); display: grid; gap: 10px; justify-items: center; }
 #modes { display: flex; gap: 10px; }
@@ -60,38 +61,22 @@ i { font-style: normal; }
 
 #build { display: flex; gap: 10px; align-items: stretch; max-width: calc(100vw - 24px); }
 #cards { display: flex; gap: 8px; overflow-x: auto; padding: 8px; border-radius: 20px; background: rgba(255, 255, 255, .9); box-shadow: var(--shadow); touch-action: pan-x; scrollbar-width: thin; }
-.part { flex: none; width: 106px; padding: 6px 4px 8px; border-radius: 14px; background: #f1f6f8; border: 3px solid transparent; display: grid; justify-items: center; align-content: start; gap: 2px; }
-.part img { width: 70px; height: 70px; pointer-events: none; }
-.part b { font-size: 13px; line-height: 1.25; min-height: 33px; display: grid; place-items: center; text-align: center; word-break: keep-all; }
+.part { flex: none; width: 98px; padding: 4px 3px 5px; border-radius: 14px; background: #f1f6f8; border: 3px solid transparent; display: grid; justify-items: center; align-content: start; gap: 2px; }
+.part img { width: 54px; height: 54px; pointer-events: none; }
+.part b { font-size: 13px; line-height: 1.25; min-height: 32px; display: grid; place-items: center; text-align: center; word-break: keep-all; }
 .part span { font-size: 15px; }
 .part[aria-pressed="true"] { background: var(--green-soft); border-color: var(--green); }
 .part.poor span { color: var(--red); }
 .part.poor img { opacity: .45; }
 #rotateBtn { flex: none; width: 92px; border-radius: 20px; background: var(--orange); color: #3a1d00; box-shadow: var(--shadow); font-size: 16px; }
-#rotateBtn i { display: block; font-size: 40px; line-height: 1; }
+#rotateBtn i { display: block; font-size: 32px; line-height: 1.2; }
 #toast { position: absolute; z-index: 2; left: 50%; top: max(var(--pad), env(safe-area-inset-top)); width: max-content; max-width: 92vw; background: rgba(36, 50, 60, .93); color: #fff; padding: 11px 20px; border-radius: 24px; font-size: 18px; text-align: center; opacity: 0; transform: translate(-50%, -8px); transition: opacity .2s, transform .2s; }
 #toast.on { opacity: 1; transform: translate(-50%, 0); }
 #toast.good { background: var(--green); }
 #toast.bad { background: var(--red); }
 
-#draft { pointer-events: auto; display: grid; gap: 7px; justify-items: center; padding: 10px 12px; border-radius: 22px; background: rgba(255, 255, 255, .95); border: 4px dashed var(--green); box-shadow: var(--shadow); max-width: calc(100vw - 16px); }
-#draft.bad { border-color: var(--red); }
-#draftHead { display: flex; gap: 10px; align-items: center; font-size: 17px; }
-#draftHead b { background: var(--yellow); border-radius: 10px; padding: 3px 12px; white-space: nowrap; }
-#draftMsg { font-size: 15px; color: var(--green); text-align: center; }
-#draft.bad #draftMsg { color: var(--red); }
-#draftPad { display: flex; gap: 14px; }
-#arrows { display: grid; grid-template-columns: repeat(3, 62px); grid-auto-rows: 58px; gap: 6px; grid-template-areas: ". up ." "left down right"; }
-#arrows button { border-radius: 14px; background: #e3eef5; box-shadow: 0 4px 0 #b9ccd8; font-size: 12px; padding: 0; line-height: 1.1; }
-#arrows i { display: block; font-size: 26px; }
-#arrows [data-move="up"] { grid-area: up; } #arrows [data-move="left"] { grid-area: left; } #arrows [data-move="down"] { grid-area: down; } #arrows [data-move="right"] { grid-area: right; }
-#draftActions { display: grid; gap: 6px; width: 158px; }
-#draftActions button { border-radius: 16px; font-size: 18px; white-space: nowrap; min-height: 36px; }
-#draftRotate { background: var(--orange); color: #3a1d00; }
-#draftOk { background: var(--green); color: #fff !important; box-shadow: 0 4px 0 #0b5a34; }
-#draft.bad #draftOk { background: #b9c6ce; box-shadow: 0 4px 0 #93a2ab; }
-#draftCancel { background: #e6edf1; }
-#draftRotate:disabled { opacity: .35; }
+#cost { position: fixed; z-index: 2; transform: translateX(-50%); padding: 4px 12px; border-radius: 14px; background: var(--green); color: #fff; font-size: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; box-shadow: var(--shadow); }
+#cost.bad { background: var(--red); }
 
 #eyeBack { white-space: nowrap; position: fixed; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); min-height: 68px; padding: 0 34px; border-radius: 34px; background: var(--orange); color: #3a1d00; font-size: 23px; box-shadow: var(--shadow); }
 
@@ -108,6 +93,8 @@ i { font-style: normal; }
 #card .talk p { margin: 0; flex: 1; background: #fffbe6; border: 3px solid var(--yellow); border-radius: 4px 16px 16px 16px; padding: 10px 14px; font-size: 18px; line-height: 1.6; }
 #card .buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
 #card .buttons button, #startBtn { min-height: 64px; padding: 0 28px; border-radius: 32px; font-size: 22px; background: var(--green); color: #fff; box-shadow: 0 5px 0 #0b5a34; }
+#card #muteBtn, #card .buttons button.wide { width: min(320px, 100%); min-height: 56px; font-size: 19px; }
+#card #muteBtn { margin-bottom: 12px; background: var(--green-soft); }
 #card .buttons button.plain { background: #e6edf1; color: var(--ink); box-shadow: 0 5px 0 #bccbd3; }
 #card .buttons button.danger { background: var(--red); box-shadow: 0 5px 0 #942720; }
 
@@ -142,14 +129,44 @@ i { font-style: normal; }
   .part { width: 92px; } .part img { width: 54px; height: 54px; }
   #rotateBtn { width: 74px; font-size: 13px; }
   #toast { font-size: 16px; }
-  #arrows { grid-template-columns: repeat(3, 56px); grid-auto-rows: 52px; }
-  #draftPad { gap: 10px; }
-  #draftActions { width: 142px; }
-  #draftActions button { font-size: 16px; }
   #debugHud { top: 38%; }
 }
 @media (max-height: 640px) {
   .part img { width: 48px; height: 48px; }
   #modes button { min-height: 56px; }
 }
+/* スマホ（縦・横とも）。駅を広く見せるため、上は細い帯、下は低いバーにする。 */
+@media (max-width: 480px), (max-height: 480px) {
+  :root { --pad: 8px; --shadow: 0 2px 0 rgba(36, 50, 60, .12), 0 3px 10px rgba(36, 50, 60, .14); }
+  #left { width: auto; max-width: calc(100vw - 16px); gap: 0; justify-items: start; }
+  #status { width: min(206px, calc(100vw - 178px)); min-height: 50px; padding: 5px 8px 6px; border-radius: 14px; gap: 3px; grid-template-columns: 1fr auto; align-items: center; }
+  #rank { grid-column: 1 / 3; padding: 1px 6px; border-radius: 7px; font-size: 11px; white-space: nowrap; }
+  .numbers { justify-content: flex-start; gap: 8px; } .num { font-size: 15px; gap: 2px; }
+  #next { grid-column: 1 / 3; grid-row: 3; } #bar { height: 4px; }
+  #next small, #day { display: none; }
+  #dayLine { font-size: 11px; } #trainDots { letter-spacing: 0; white-space: nowrap; }
+  /* 右上のボタンの行の下に、師匠を小さく出す */
+  #master { margin-top: 56px; align-items: center; gap: 6px; }
+  .face { width: 32px; height: 32px; font-size: 21px; line-height: 32px; } .face i { left: 8px; top: -9px; font-size: 14px; }
+  #masterText { border-width: 2px; border-radius: 4px 12px 12px 12px; padding: 4px 9px; font-size: 12px; line-height: 1.4; }
+  #right { max-width: none; gap: 6px; }
+  .segment { padding: 3px; border-radius: 14px; } .segment button { min-height: 44px; padding: 0 8px; font-size: 15px; }
+  .row { gap: 6px; flex-wrap: nowrap; } .pill { padding: 0 10px; font-size: 13px; }
+  #bottom { gap: 6px; }
+  #modes { gap: 8px; }
+  #modes button { width: 92px; min-height: 46px; border-radius: 15px; }
+  #modes i { grid-row: 1; font-size: 20px; } #modes b { font-size: 17px; align-self: center; } #modes small { display: none; }
+  #build { gap: 6px; max-width: calc(100vw - 16px); }
+  #cards { gap: 5px; padding: 5px; border-radius: 14px; }
+  .part { width: 68px; padding: 2px 1px 3px; border-width: 2px; border-radius: 10px; gap: 0; }
+  .part img { width: 36px; height: 36px; }
+  .part b { font-size: 10px; line-height: 1.15; min-height: 23px; } .part span { font-size: 11px; }
+  #rotateBtn { width: 58px; border-radius: 14px; font-size: 11px; padding: 0; } #rotateBtn i { font-size: 22px; }
+  #toast { font-size: 14px; padding: 7px 14px; }
+  #cost { font-size: 14px; padding: 3px 10px; }
+}
+@media (max-width: 389px) { .num { font-size: 13px; } #dayLine { font-size: 9px; } }
+@media (max-width: 359px) { #status { grid-template-columns: 1fr; } #dayLine { display: none; } .numbers { gap: 6px; } }
+/* 横向きのスマホは上に余裕があるので、師匠をステータスのすぐ下に出す */
+@media (max-height: 480px) and (min-width: 481px) { #left { max-width: 45vw; } #master { margin-top: 8px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }

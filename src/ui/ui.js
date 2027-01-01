@@ -23,15 +23,9 @@ export class UI {
       $("floors").append(b);
     }
     $("rotateBtn").onclick = () => handlers.rotate();
-    for (const b of document.querySelectorAll("#arrows button")) b.onclick = () => handlers.move(b.dataset.move);
-    $("draftRotate").onclick = () => handlers.rotate();
-    $("draftOk").onclick = () => handlers.confirm();
-    $("draftCancel").onclick = () => handlers.cancel();
+    $("undoBtn").onclick = () => handlers.undo();
     $("eyeBtn").onclick = () => handlers.eye();
     $("eyeBack").onclick = () => handlers.eyeBack();
-    $("homeBtn").onclick = () => handlers.home();
-    $("muteBtn").onclick = () => handlers.mute();
-    $("resetBtn").onclick = () => handlers.reset();
     $("menuBtn").onclick = () => handlers.menu();
     $("master").onclick = () => this.say(this.lastWords);
     // iPad のページ拡大を止める。
@@ -53,25 +47,31 @@ export class UI {
   // ---- 表示の更新 ----
 
   setMode(mode) {
-    this.mode = mode;
     for (const b of document.querySelectorAll("#modes button")) b.setAttribute("aria-pressed", b.dataset.mode === mode);
     $("build").hidden = mode !== "place";
   }
 
-  /** 仮置き中は、パーツ一覧の代わりに調整パネルを出す。state が null なら閉じる。 */
-  setDraft(state) {
-    $("draft").hidden = !state;
-    $("build").hidden = !!state || this.mode !== "place";
-    if (!state) return;
-    $("draft").classList.toggle("bad", !state.ok);
-    $("draftName").textContent = state.name;
-    $("draftMsg").textContent = state.message;
-    $("draftRotate").disabled = !state.canRotate;
+  setUndo(can) { $("undoBtn").disabled = !can; }
+
+  /** ドラッグ中の合計コイン。指でかくれないよう、少し上に出す。null なら消す。 */
+  setCost(c) {
+    const e = $("cost");
+    e.hidden = !c;
+    if (!c) return;
+    e.textContent = c.text;
+    e.className = c.ok ? "" : "bad";
+    const w = e.offsetWidth / 2 + 6;
+    e.style.left = `${Math.max(w, Math.min(innerWidth - w, c.x))}px`;
+    e.style.top = `${Math.max(8, c.y - (c.touch ? 84 : 52))}px`;
   }
 
   setView(view) { for (const b of $("floors").children) b.setAttribute("aria-pressed", b.dataset.view === String(view)); }
   setPart(id) { for (const [k, { b }] of this.parts) b.setAttribute("aria-pressed", k === id); }
-  setMuted(m) { $("muteBtn").textContent = m ? "🔇 おと なし" : "🔊 おと"; }
+  /** おとのボタンは、メニューを開いている間だけある。 */
+  setMuted(m) {
+    const b = $("muteBtn");
+    if (b) b.textContent = m ? "🔇 おと なし" : "🔊 おと あり";
+  }
 
   setEye(on) {
     $("hud").hidden = on;
@@ -104,6 +104,7 @@ export class UI {
     this.lastWords = text;
     $("masterText").textContent = text;
     $("master").classList.remove("quiet");
+    if ($("toast").classList.contains("on")) this.placeToast(); // 師匠の文が長くなると重なるため
     clearTimeout(this.sayTimer);
     this.sayTimer = setTimeout(() => $("master").classList.add("quiet"), 9000);
   }
@@ -182,9 +183,25 @@ export class UI {
     );
   }
 
-  // ---- データひきつぎ ----
+  // ---- メニューとデータひきつぎ ----
 
-  menu() {
+  menu(muted) {
+    // 音は、ボタンの処理の中ですぐ切りかえる（iPad Safari では、あとからでは鳴らせない）。メニューは開いたまま。
+    const mute = el("button", { type: "button", id: "muteBtn", className: "pill", onclick: () => this.on.mute() });
+    const done = this.modal(
+      [el("h2", { textContent: "⚙️ メニュー" }), mute],
+      [
+        { label: "🎥 カメラを なおす", value: "home", style: "wide" },
+        { label: "📋 データひきつぎ", value: "transfer", style: "wide" },
+        { label: "🌱 さいしょから", value: "reset", style: "wide" },
+        { label: "とじる", value: null, style: "plain" },
+      ],
+    );
+    this.setMuted(muted);
+    return done;
+  }
+
+  transfer() {
     return this.modal(
       [el("h2", { textContent: "データひきつぎ" }), el("p", { textContent: "べつの きかいや ホームがめんの アプリに、えきを うつせるよ。" })],
       [{ label: "📤 かきだす", value: "export" }, { label: "📥 よみこむ", value: "import" }, { label: "とじる", value: null, style: "plain" }],

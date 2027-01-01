@@ -206,14 +206,34 @@ export class StationMap {
       else if (this.part(base).behavior !== "rail") return no("floorInWay");
     }
     if (!cells.length) return no("railFull");
-    // 線路は rot 0 だけなので、x が続くところを 1 区切りにする。
+    return { ok: true, reason: null, replaces: [], cells, segments: this.railSegments(cells, rot, part.size[0]) };
+  }
+
+  /** 1 列に並んだマスを、続いているところごとに、長さ max までの区切りに分ける。 */
+  railSegments(cells, rot, max) {
+    const axis = rot % 2 ? "z" : "x";
     const segments = [];
-    for (const c of cells) {
+    for (const c of [...cells].sort((a, b) => a[axis] - b[axis])) {
       const last = segments.at(-1);
-      if (last && last.x + last.len === c.x) last.len++;
+      if (last && last[axis] + last.len === c[axis] && last.len < max) last.len++;
       else segments.push({ x: c.x, z: c.z, len: 1 });
     }
-    return { ok: true, reason: null, replaces: [], cells, segments };
+    return segments;
+  }
+
+  /**
+   * まとめて消して、まとめて置く。検索用の表の作り直しは 1 回で済ませる。置けるかは先に調べておく。
+   * items は新しい行か、前に消した配置そのもの（id を保って元に戻す）。
+   */
+  change(removed, items) {
+    for (const old of removed) this.placements.delete(old.id);
+    const added = items.map((it) => {
+      if (!it.id) return this.insert(it.part, it.floor, it.x, it.z, it.rot, it.paid, it.len);
+      this.placements.set(it.id, it);
+      return it;
+    });
+    this.rebuild();
+    return added;
   }
 
   add(partId, floor, x, z, rot, paid, len) {

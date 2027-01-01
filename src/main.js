@@ -68,36 +68,36 @@ class Game {
     await this.library.load();
     const icons = this.library.makeIcons(renderer);
 
-    this.view = new StationView(scene, this.map, this.library, this.sim, CONFIG);
+    this.rig = new CameraRig(canvas, this.grid, CONFIG.passenger.eyeHeight, scene.fog);
+    this.view = new StationView(scene, this.map, this.library, this.sim, CONFIG, this.rig.camera);
     this.preview = new PlacementPreview(scene, this.map, this.library);
     this.gridLines = createGridLines(scene, this.grid);
-    this.rig = new CameraRig(canvas, this.grid, CONFIG.passenger.eyeHeight, scene.fog);
     this.ui = new UI(CONFIG, {
       mode: (m) => { this.audio.play("tap"); this.setMode(m); },
       view: (v) => { this.audio.play("tap"); this.setView(v); },
       part: (id) => this.selectPart(id),
       rotate: () => this.rotate(),
-      move: (dir) => this.moveDraft(dir),
-      confirm: () => this.confirmDraft(),
-      cancel: () => { this.audio.play("tap"); this.cancelDraft(); },
+      undo: () => this.undo(),
       eye: () => this.enterEye(),
       eyeBack: () => this.leaveEye(),
-      home: () => this.rig.home(),
       mute: () => this.toggleMute(),
-      reset: () => this.reset(),
       menu: () => this.openMenu(),
     });
     this.ui.buildMenu(this.catalog, icons);
     new PointerInput(canvas, this.rig.camera, {
       hover: (ray) => this.hover(ray),
-      tap: (ray) => this.tap(ray),
-      leave: () => { if (!this.builder.draft) this.preview.hide(); },
+      press: (ray) => this.press(ray),
+      drag: (ray, at) => this.drag(ray, at),
+      drop: (ray, at) => this.drop(ray, at),
+      tap: (ray, at) => this.tap(ray, at),
+      leave: () => this.clearPreview(),
     });
     window.addEventListener("keydown", (e) => {
       if (e.target.closest?.("textarea") || this.ui.modalOpen) return;
-      if (e.key === "r" || e.key === "R") this.rotate();
-      else if (e.key === "Escape") this.cancelDraft();
-      else if (e.key === "Enter" && this.builder.draft && !e.target.closest?.("button")) this.confirmDraft();
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); this.undo(); }
+      else if (e.ctrlKey || e.metaKey) return;
+      else if (e.key === "r" || e.key === "R") this.rotate();
+      else if (e.key === "Escape") this.clearPreview();
     });
 
     this.bindEvents();
@@ -107,7 +107,7 @@ class Game {
     this.setMode("look");
     this.setView("all");
     this.selectPart(this.partId, true);
-    this.ui.setMuted(this.audio.muted);
+    this.ui.setUndo(false);
     this.ui.setProgress(this.progress);
     window.addEventListener("pagehide", () => this.save());
     document.addEventListener("visibilitychange", () => this.save());
@@ -129,7 +129,7 @@ class Game {
 
   bindEvents() {
     const { bus, audio, view } = this;
-    bus.on("progress", () => { this.ui.setProgress(this.progress); this.requestSave(); if (this.builder.draft) this.showDraft(); });
+    bus.on("progress", () => { this.ui.setProgress(this.progress); this.requestSave(); });
     bus.on("train:arriving", () => { audio.play("bell"); if (Math.random() < 0.4) this.say("arrive"); });
     bus.on("train:stopped", () => audio.play("door"));
     bus.on("gate:pass", ({ p, coins }) => { audio.play("gate"); view.popup(`+${coins}🪙`, p.pos); });
@@ -176,14 +176,14 @@ class Game {
     this.mode = mode;
     this.rig.setMode(mode);
     this.ui.setMode(mode);
-    this.cancelDraft();
+    this.clearPreview();
     this.updateGrid();
   }
 
   setView(view) {
     this.viewMode = view;
     this.view.setView(view);
-    this.cancelDraft();
+    this.clearPreview();
     this.ui.setView(view);
     this.updateGrid();
   }
@@ -195,80 +195,25 @@ class Game {
 
   selectPart(id, silent = false) {
     this.partId = id;
-    if (!this.catalog.get(id).rotations.includes(this.rot)) this.rot = this.catalog.get(id).rotations[0];
-    this.cancelDraft();
+    const { rotations, behavior } = this.catalog.get(id);
+    // 電車が走れるのは横向きだけなので、線路はいつも横向きから始める。
+    if (behavior === "rail" || !rotations.includes(this.rot)) this.rot = rotations[0];
+    this.clearPreview();
     this.ui.setPart(id);
     if (!silent) this.audio.play("tap");
   }
 
   rotate() {
     if (this.mode !== "place") return;
-    const draft = this.builder.draft;
     const { rotations } = this.catalog.get(this.partId);
     if (rotations.length < 2) return this.ui.toast("これは まわせないよ");
-    if (draft) {
-      this.builder.rotate();
-      this.rot = draft.rot;
-      this.audio.play("tap");
-      return this.showDraft();
-    }
     this.rot = rotations[(rotations.indexOf(this.rot) + 1) % rotations.length];
     this.audio.play("tap");
-    if (this.target) this.showPreview(this.recenter(this.target));
+    if (this.stroke) this.showStroke();
+    else if (this.target) this.showPreview(this.recenter(this.target));
   }
 
-  // ---- 仮置き ----
-
-  /** 矢印は、画面で見た向きに合わせて 1 マス動かす。 */
-  moveDraft(dir) {
-    if (!this.builder.draft) return;
-    const f = this.rig.camera.getWorldDirection(this.forward ??= this.rig.camera.position.clone());
-    const up = Math.abs(f.x) > Math.abs(f.z) ? [Math.sign(f.x), 0] : [0, Math.sign(f.z) || -1];
-    const right = [-up[1], up[0]];
-    const [dx, dz] = { up, right, down: [-up[0], -up[1]], left: [-right[0], -right[1]] }[dir];
-    this.builder.move(dx, dz);
-    this.audio.play("tap");
-    this.showDraft();
-  }
-
-  showDraft() {
-    const s = this.builder.status();
-    const part = this.builder.part();
-    this.preview.show(part, s, s);
-    this.ui.setDraft({
-      name: part.name,
-      ok: s.ok,
-      canRotate: part.rotations.length > 1,
-      message: s.ok ? `ここに おけるよ（${s.cost ? `🪙${s.cost}` : "ただ"}）` : this.reasonText(s.reason),
-    });
-    return s;
-  }
-
-  confirmDraft() {
-    if (!this.builder.draft) return;
-    const part = this.builder.part();
-    const res = this.builder.confirm((old) => this.refundOf(old));
-    if (!res.ok) {
-      this.showDraft();
-      return this.refuse(res.reason);
-    }
-    this.ui.setDraft(null);
-    this.preview.hide();
-    this.target = null;
-    this.audio.play("place");
-    this.mapChanged();
-    this.view.pop(res.placed);
-    this.ui.toast(`✅ ${part.name}を おいたよ！`, "good");
-    if (res.placed.some((pl) => !this.sim.isUsable(pl))) this.say(part.link ? `${part.link}_unlinked` : "front_blocked", {}, true);
-    else if (++this.placedCount % 6 === 1) this.say("placed");
-  }
-
-  cancelDraft() {
-    this.builder.cancel();
-    this.target = null;
-    this.preview.hide();
-    this.ui.setDraft(null);
-  }
+  // ---- 置く ----
 
   /** 光線の先の、置く場所。「ぜんぶ」表示では、上の階の床があればそちらを優先する。 */
   locate(ray) {
@@ -295,16 +240,26 @@ class Game {
     };
   }
 
+  planAt(t) { return this.builder.single(this.partId, t.floor, t.x, t.z, t.rot); }
+
   showPreview(t) {
     this.target = t;
-    const res = this.builder.evaluate(this.partId, t.floor, t.x, t.z, t.rot);
-    this.preview.show(this.catalog.get(this.partId), t, { ...res, level: t.level });
+    this.preview.show(this.catalog.get(this.partId), t, this.planAt(t), t.level);
   }
 
+  clearPreview() {
+    clearTimeout(this.previewTimer);
+    this.target = this.anchor = this.stroke = null;
+    this.preview.hide();
+    this.ui.setCost(null);
+  }
+
+  get canEdit() { return this.running && !this.rig.subject && this.mode !== "look"; }
+
   hover(ray) {
-    if (!this.running || this.mode === "look" || this.rig.subject) return;
+    if (!this.canEdit) return;
+    clearTimeout(this.previewTimer);
     if (this.mode === "place") {
-      if (this.builder.draft) return; // 仮置き中は、タップしたときだけ動かす
       const t = this.locate(ray);
       if (t) this.showPreview(t);
     } else {
@@ -313,24 +268,88 @@ class Game {
     }
   }
 
-  tap(ray) {
-    if (!this.running || this.rig.subject) return;
+  /** 押したところを、なぞる範囲の始点として覚える。まとめて置けないパーツでは使わない。 */
+  press(ray) {
+    this.hover(ray);
+    this.stroke = null;
+    this.anchor = this.canEdit && this.mode === "place" && this.catalog.get(this.partId).drag ? this.target : null;
+  }
+
+  drag(ray, at) {
+    const a = this.anchor;
+    if (!a) return this.hover(ray);
+    // 始点と同じ階の高さで調べるので、途中で上の階に重なっても範囲はとばない。
+    const h = hitLevel(ray, this.grid.floorY(a.level));
+    if (!h) return;
+    const from = this.grid.cellAt(a.wx, a.wz), to = this.grid.cellAt(h.x, h.z);
+    if (from.x === to.x && from.z === to.z) {
+      this.stroke = null;
+      this.ui.setCost(null);
+      return this.showPreview(a);
+    }
+    this.stroke = { from, to, at };
+    this.showStroke();
+  }
+
+  planStroke() { return this.builder.stroke(this.partId, this.anchor.floor, this.stroke.from, this.stroke.to, this.rot); }
+
+  showStroke() {
+    const plan = this.planStroke();
+    this.preview.showStroke(this.catalog.get(this.partId), plan, this.anchor.level);
+    this.ui.setCost({ ...this.stroke.at, ok: plan.ok, text: plan.ok ? (plan.cost ? `🪙${plan.cost}` : "ただ") : this.reasonText(plan.reason) });
+  }
+
+  /** 指をはなした。なぞった範囲にまとめて置く。始点のマスに戻っていたら 1 個だけ置く。 */
+  drop(ray, at) {
+    if (!this.canEdit) return;
+    if (this.anchor) this.commit(this.stroke ? this.planStroke() : this.planAt(this.anchor), at);
+    else if (at.touch) this.clearPreview();
+  }
+
+  tap(ray, at) {
+    if (!this.canEdit) return;
     if (this.mode === "place") {
       const t = this.locate(ray);
-      if (t) this.startDraft(t);
-    } else if (this.mode === "erase") {
+      if (!t) return;
+      this.showPreview(t);
+      this.commit(this.planAt(t), at);
+    } else {
       const pl = this.view.pick(ray);
       if (pl) this.erase(pl);
     }
   }
 
-  /** タップしたマスに仮置きする。仮置き中なら、そこへ移す。 */
-  startDraft(t) {
-    const { grid } = this;
-    this.builder.start(this.partId, { cx: t.wx + grid.width / 2, cz: t.wz + grid.depth / 2, level: t.level, floor: t.floor }, this.rot);
-    const res = this.showDraft();
-    if (res.ok) this.audio.play("tap");
-    else this.refuse(res.reason);
+  /** 計画のとおりに、その場ですぐ置く。 */
+  commit(plan, at) {
+    const part = this.catalog.get(plan.partId);
+    this.anchor = this.stroke = null;
+    this.ui.setCost(null);
+    if (!plan.ok) {
+      // 指ではプレビューが消えないので、赤い枠を少し見せてから消す。
+      if (at.touch) this.previewTimer = setTimeout(() => this.clearPreview(), 1200);
+      return this.refuse(plan.reason);
+    }
+    this.clearPreview();
+    const placed = this.builder.place(plan, (old) => this.refundOf(old));
+    this.audio.play("place");
+    this.mapChanged();
+    this.view.pop(placed);
+    const cells = plan.cells.filter((c) => c.ok).length;
+    this.ui.toast(plan.bulk ? `✅ ${part.name}を ${cells}マス おいたよ！` : `✅ ${part.name}を おいたよ！`, "good");
+    if (part.behavior === "rail" && plan.rot % 2) this.say("rail_sideways", {}, true);
+    else if (placed.some((pl) => !this.sim.isUsable(pl))) this.say(part.link ? `${part.link}_unlinked` : "front_blocked", {}, true);
+    else if (++this.placedCount % 6 === 1) this.say("placed");
+  }
+
+  /** 直前の 1 回分（まとめて置いた分も 1 回）を取り消す。 */
+  undo() {
+    if (!this.running || this.rig.subject) return;
+    this.clearPreview();
+    const last = this.builder.undo();
+    if (!last) return this.ui.toast("もどせる ものが ないよ");
+    this.audio.play("erase");
+    this.ui.toast("↩️ ひとつ まえに もどしたよ");
+    this.mapChanged();
   }
 
   reasonText(reason) { return `❌ ${REASONS[reason] ?? "ここには おけないよ"}`; }
@@ -347,8 +366,7 @@ class Game {
     const reason = this.sim.eraseBlocker(pl);
     if (reason) return this.refuse(reason);
     const refund = this.refundOf(pl);
-    this.map.remove(pl.id);
-    this.progress.adjustCoins(refund);
+    this.builder.erase(pl, refund);
     this.audio.play("erase");
     this.ui.toast(refund ? `${part.name}を けしたよ（🪙${refund} もどったよ）` : `${part.name}を けしたよ`);
     this.preview.hide();
@@ -358,6 +376,7 @@ class Game {
   mapChanged() {
     this.sim.mapChanged();
     this.view.rebuild();
+    this.ui.setUndo(this.builder.canUndo);
     this.requestSave();
   }
 
@@ -379,7 +398,7 @@ class Game {
       this.setView("all");
     }
     this.gridLines.visible = false;
-    this.preview.hide();
+    this.clearPreview();
     this.rig.enterEye(p);
     this.view.eye = p;
     this.ui.setEye(true);
@@ -411,6 +430,8 @@ class Game {
   async reset() {
     if (!(await this.ui.confirmReset())) return;
     this.map.loadPreset(this.preset);
+    this.builder.clearHistory();
+    this.ui.setUndo(false);
     const testMode = this.progress.testMode;
     this.progress.reset();
     this.progress.setTestMode(testMode);
@@ -435,11 +456,18 @@ class Game {
 
   snapshot() { return { placements: this.map.serialize(), progress: this.progress.serialize(), muted: this.audio.muted }; }
 
-  // ---- データひきつぎ ----
+  // ---- メニューとデータひきつぎ ----
 
   async openMenu() {
     this.audio.play("tap");
-    const choice = await this.ui.menu();
+    const choice = await this.ui.menu(this.audio.muted);
+    if (choice === "home") this.rig.home();
+    else if (choice === "reset") await this.reset();
+    else if (choice === "transfer") await this.openTransfer();
+  }
+
+  async openTransfer() {
+    const choice = await this.ui.transfer();
     if (choice === "export") await this.ui.exportData(encodeSave(this.snapshot()));
     else if (choice === "import") await this.importSave();
   }

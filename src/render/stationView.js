@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { footprint, footprintCells, placementCenter, rotToRadians } from "../core/world/grid.js";
-import { BUBBLE_SIZE, BUBBLE_TEXT, createBubble } from "./bubbles.js";
+import { pickBubbles } from "./bubblePick.js";
+import { BADGE_SIZE, createBadge, createCoinText } from "./bubbles.js";
 import { COLORS, mat, setFaded } from "./materials.js";
 import { createPersonMesh } from "./people.js";
 import { ShapeBuilder, toGroup } from "./shapeBuilder.js";
@@ -16,10 +17,16 @@ function frameGeometry(width) {
   return new THREE.RingGeometry((0.5 - width) * Math.SQRT2, r, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2);
 }
 
+/** camera に写る位置なら、画面上の位置（画面の高さが 2）。写らなければ null。 */
+function screenPoint(camera, { x, y, z }) {
+  V.set(x, y, z).project(camera);
+  return Math.abs(V.x) < 1 && Math.abs(V.y) < 1 && V.z < 1 ? { sx: V.x * camera.aspect, sy: V.y } : null;
+}
+
 /** 駅データとシミュレーションの状態を Three.js の表示に写す。状態は変更しない。 */
 export class StationView {
-  constructor(scene, map, library, sim, config) {
-    Object.assign(this, { scene, map, library, sim, config });
+  constructor(scene, map, library, sim, config, camera) {
+    Object.assign(this, { scene, map, library, sim, config, camera });
     this.grid = map.grid;
     this.levels = new Map();
     for (const level of this.grid.levels) this.levels.set(level, this.group());
@@ -30,7 +37,7 @@ export class StationView {
     this.gates = new Map();
     this.lifts = new Map();
     this.popups = [];
-    this.bounces = [];
+    this.bounces = new Map(); // 配置の id → はずみ始めてからの秒数
     this.rings = [];
     this.view = "all";
     this.eye = null;
@@ -236,41 +243,44 @@ export class StationView {
     this.updatePops(dt);
   }
 
-  /** 置けた瞬間の演出。パーツがぽんと弾み、足元に光の枠が広がる。 */
+  /** 置けた瞬間の演出。パーツがぽんと弾み、置いた範囲のまわりに光の枠が広がる。 */
   pop(placed) {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (const pl of placed) {
-      this.bounces.push({ id: pl.id, t: 0 });
-      const part = this.map.part(pl);
-      const c = placementCenter(this.grid, part, pl);
-      const [w, d] = footprint(part, pl.rot);
+      this.bounces.set(pl.id, 0);
+      const [w, d] = footprint(this.map.part(pl), pl.rot);
+      x0 = Math.min(x0, pl.x); x1 = Math.max(x1, pl.x + w);
+      z0 = Math.min(z0, pl.z); z1 = Math.max(z1, pl.z + d);
+    }
+    if (placed.length) {
       const ring = new THREE.Mesh(this.ringGeo ??= frameGeometry(0.1), new THREE.MeshBasicMaterial({ color: "#fff36b", transparent: true, depthTest: false, depthWrite: false }));
       ring.renderOrder = 12;
-      ring.position.set(c.x, this.grid.floorY(pl.floor) + 0.08, c.z);
+      ring.position.set((x0 + x1 - this.grid.width) / 2, this.grid.floorY(placed[0].floor) + 0.08, (z0 + z1 - this.grid.depth) / 2);
       this.actors.add(ring);
-      this.rings.push({ ring, w, d, t: 0 });
+      this.rings.push({ ring, w: x1 - x0, d: z1 - z0, t: 0 });
     }
   }
 
   updatePops(dt) {
-    this.bounces = this.bounces.filter((b) => {
-      b.t = Math.min(b.t + dt, POP_TIME);
-      const pl = this.map.placements.get(b.id);
-      if (!pl) return false;
-      const k = b.t / POP_TIME;
-      const scale = k === 1 ? 1 : 1 + Math.sin(k * Math.PI * 2.5) * (1 - k) * 0.35;
+    if (this.bounces.size) {
+      for (const [id, t] of this.bounces) this.bounces.set(id, Math.min(t + dt, POP_TIME));
       for (const m of this.pickables) {
-        const i = m.userData.pids.indexOf(b.id);
-        if (i < 0) continue;
-        m.setMatrixAt(i, this.matrixOf(this.map.part(pl), pl, scale));
-        m.instanceMatrix.needsUpdate = true;
-        m.boundingSphere = null;
+        m.userData.pids.forEach((id, i) => {
+          const pl = this.bounces.has(id) && this.map.placements.get(id);
+          if (!pl) return;
+          const k = this.bounces.get(id) / POP_TIME;
+          const scale = k === 1 ? 1 : 1 + Math.sin(k * Math.PI * 2.5) * (1 - k) * 0.35;
+          m.setMatrixAt(i, this.matrixOf(this.map.part(pl), pl, scale));
+          m.instanceMatrix.needsUpdate = true;
+          m.boundingSphere = null;
+        });
       }
-      return b.t < POP_TIME;
-    });
+      for (const [id, t] of this.bounces) if (t >= POP_TIME) this.bounces.delete(id);
+    }
     this.rings = this.rings.filter((o) => {
       o.t += dt;
       const k = Math.min(1, o.t / 0.7);
-      o.ring.scale.set(o.w * (1 + k * 0.7), 1, o.d * (1 + k * 0.7));
+      o.ring.scale.set(o.w + k * 0.7 * Math.min(o.w, 2), 1, o.d + k * 0.7 * Math.min(o.d, 2));
       o.ring.material.opacity = 1 - k;
       if (k < 1) return true;
       this.actors.remove(o.ring);
@@ -324,24 +334,35 @@ export class StationView {
       v.mesh.scale.setScalar(Math.max(0.01, p.scale));
 
       v.happy = Math.max(0, v.happy - dt);
-      const kind = v.happy > 0 ? "thanks" : p.bubble;
-      if (kind !== v.kind) {
-        if (v.bubble) this.actors.remove(v.bubble);
-        v.bubble = kind ? createBubble(BUBBLE_TEXT[kind], kind === "thanks" ? "good" : "worry") : null;
-        if (v.bubble) this.actors.add(v.bubble);
-        v.kind = kind;
-      }
-      if (v.bubble) {
-        v.bubble.visible = shown;
-        v.bubble.scale.set(BUBBLE_SIZE[0] * this.bubbleScale, BUBBLE_SIZE[1] * this.bubbleScale, 1);
-        v.bubble.position.set(p.pos.x, p.pos.y + 1.62, p.pos.z);
-      }
+      v.want = shown ? (v.happy > 0 ? "thanks" : p.bubble) : null;
     }
     for (const [id, v] of this.people) {
       if (live.has(id)) continue;
       this.actors.remove(v.mesh);
       if (v.bubble) this.actors.remove(v.bubble);
       this.people.delete(id);
+    }
+    this.updateBadges();
+  }
+
+  /** お悩みのバッジ。駅をかくさないよう、画面に出す数をしぼる。 */
+  updateBadges() {
+    const list = [];
+    for (const [id, v] of this.people) {
+      const at = v.want && screenPoint(this.camera, v.p.pos);
+      if (at) list.push({ id, kind: v.want, on: !!v.bubble, ...at });
+    }
+    const size = (BADGE_SIZE * this.bubbleScale) / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const picked = pickBubbles(list, { size });
+    for (const [id, v] of this.people) {
+      const kind = picked.has(id) ? v.want : null;
+      if (kind !== v.kind) {
+        if (v.bubble) this.actors.remove(v.bubble);
+        v.bubble = kind ? createBadge(kind, this.bubbleScale) : null;
+        if (v.bubble) this.actors.add(v.bubble);
+        v.kind = kind;
+      }
+      if (v.bubble) v.bubble.position.set(v.p.pos.x, v.p.pos.y + 1.7, v.p.pos.z);
     }
   }
 
@@ -352,9 +373,8 @@ export class StationView {
 
   popup(text, pos) {
     if (!this.isShown(pos.y) || this.popups.length > 24) return;
-    const s = createBubble(text, "coin");
+    const s = createCoinText(text, this.bubbleScale);
     s.position.set(pos.x, pos.y + 1.9, pos.z);
-    s.scale.multiplyScalar(0.8);
     s.material = s.material.clone(); // 1 つずつ薄くするため
     this.actors.add(s);
     this.popups.push({ s, t: 0 });
@@ -373,18 +393,25 @@ export class StationView {
   }
 }
 
-/** 仮置き中の半透明プレビュー。足元の光る枠は、緑が置けるマス、赤が置けない場所。 */
+const GOOD = new THREE.Color("#2dff8a"), BAD = new THREE.Color("#ff3b30");
+
+/** 置く前の半透明プレビュー。足元の光る枠は、緑が置けるマス、赤が置けないマス。 */
 export class PlacementPreview {
   constructor(scene, map, library) {
     Object.assign(this, { map, library });
     this.root = new THREE.Group();
     this.root.visible = false;
-    const basic = (opacity) => new THREE.MeshBasicMaterial({ transparent: true, opacity, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
-    this.fill = basic(0.34);
-    this.edge = basic(1);
-    this.fillGeo = new THREE.PlaneGeometry(0.94, 0.94).rotateX(-Math.PI / 2);
-    this.edgeGeo = frameGeometry(0.1);
-    this.plates = new THREE.Group();
+    // 広い範囲でも描画回数が増えないよう、マスの枠は 1 回でまとめて描く。
+    const plates = (geometry, order) => {
+      const material = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+      const m = new THREE.InstancedMesh(geometry, material, map.grid.width * map.grid.depth);
+      m.renderOrder = order;
+      m.frustumCulled = false;
+      this.root.add(m);
+      return m;
+    };
+    this.fill = plates(new THREE.PlaneGeometry(0.94, 0.94).rotateX(-Math.PI / 2), 10);
+    this.edge = plates(frameGeometry(0.1), 11);
     // 正面（+Z）を示す三角
     const tri = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([-0.32, 0, 0.06, 0, 0, 0.5, 0.32, 0, 0.06], 3));
     this.arrow = new THREE.Mesh(tri, new THREE.MeshBasicMaterial({ color: "#ff8a1f", side: THREE.DoubleSide, depthTest: false, transparent: true }));
@@ -392,20 +419,38 @@ export class PlacementPreview {
     this.pivot = new THREE.Group(); // 向きに合わせて回る部分
     this.pivot.add(this.arrow);
     this.models = new THREE.Group();
-    this.root.add(this.models, this.plates, this.pivot);
+    this.ghosts = new THREE.Group();
+    this.ghostSets = new Map();
+    this.root.add(this.models, this.ghosts, this.pivot);
     scene.add(this.root);
     this.key = null;
   }
 
+  /** 枠の高さ。線路だけは下がった位置に出す。 */
+  plateY(part, level) { return this.map.grid.floorY(level) + (part.behavior === "rail" ? part.yOffset + 0.3 : 0.04); }
+
+  setPlates(cells, y) {
+    const { grid } = this.map;
+    for (const m of [this.fill, this.edge]) {
+      m.count = cells.length;
+      for (let i = 0; i < m.count; i++) {
+        m.setMatrixAt(i, M4.makeTranslation(grid.worldX(cells[i].x), y, grid.worldZ(cells[i].z)));
+        m.setColorAt(i, cells[i].ok ? GOOD : BAD);
+      }
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+  }
+
   /**
-   * level は編集中の階。階段などは 1F から置くが、足元の板は見ている階に出す。
-   * cells は光らせるマス。segments があれば、実際に置かれる部分だけの形を見せる。
+   * 1 個分。pl は左上のマス、plan は Builder の計画。level は見ている階で、足元の枠はそこに出す。
+   * 短くなる線路は、実際に置かれる部分だけの形を見せる。
    */
-  show(part, pl, { ok, level = pl.floor, cells = footprintCells(part, pl.x, pl.z, pl.rot), segments = [] }) {
+  show(part, pl, plan, level = pl.floor) {
     const { grid, catalog } = this.map;
     const c = placementCenter(grid, part, pl);
-    const pieces = ok && segments[0]?.len
-      ? segments.map((s) => ({ part: catalog.sized(part.id, s.len), at: { ...pl, x: s.x, z: s.z } }))
+    const pieces = plan.items[0]?.len
+      ? plan.items.map((s) => ({ part: catalog.sized(part.id, s.len), at: { ...pl, x: s.x, z: s.z } }))
       : [{ part, at: pl }];
     const key = pieces.map((p) => `${p.part.id}@${p.part.size[0]}`).join(",");
     if (this.key !== key) {
@@ -419,46 +464,66 @@ export class PlacementPreview {
     }
     pieces.forEach((p, i) => {
       const at = placementCenter(grid, p.part, p.at);
-      this.models.children[i].position.set(at.x - c.x, 0, at.z - c.z);
+      this.models.children[i].position.set(at.x, at.y, at.z);
       this.models.children[i].rotation.y = rotToRadians(pl.rot);
     });
-    this.root.position.set(c.x, c.y, c.z);
     this.models.visible = true;
+    this.ghosts.visible = false;
 
-    const y = grid.floorY(level) - c.y + (part.behavior === "rail" ? part.yOffset + 0.3 : 0.04);
-    const color = ok ? "#2dff8a" : "#ff3b30";
-    this.fill.color.set(color);
-    this.edge.color.set(color);
-    while (this.plates.children.length < cells.length) {
-      const g = new THREE.Group();
-      const fill = new THREE.Mesh(this.fillGeo, this.fill), edge = new THREE.Mesh(this.edgeGeo, this.edge);
-      fill.renderOrder = 10;
-      edge.renderOrder = 11;
-      g.add(fill, edge);
-      this.plates.add(g);
-    }
-    this.plates.children.forEach((g, i) => {
-      g.visible = i < cells.length;
-      if (g.visible) g.position.set(grid.worldX(cells[i].x) - c.x, y, grid.worldZ(cells[i].z) - c.z);
-    });
-    this.pivot.position.y = y;
+    const y = this.plateY(part, level);
+    this.setPlates(plan.cells, y);
+    this.pivot.position.set(c.x, y, c.z);
     this.pivot.rotation.y = rotToRadians(pl.rot);
     this.arrow.position.z = part.size[1] / 2;
     this.arrow.visible = part.rotations.length > 1;
     this.root.visible = true;
   }
 
+  /** ドラッグで選んだ範囲。置けるマスには、半透明の形も出す。 */
+  showStroke(part, plan, level) {
+    this.setPlates(plan.cells, this.plateY(part, level));
+    const unit = part.behavior === "rail" ? this.map.catalog.sized(part.id, 1) : part;
+    if (!this.ghostSets.has(part.id)) {
+      const set = new THREE.Group();
+      for (const { geometry, material } of this.library.pieces(unit)) {
+        const m = new THREE.InstancedMesh(geometry, material, this.fill.instanceMatrix.count);
+        m.frustumCulled = false;
+        set.add(m);
+      }
+      setFaded(set, true, 0.65);
+      this.ghosts.add(set);
+      this.ghostSets.set(part.id, set);
+    }
+    const good = plan.cells.filter((c) => c.ok);
+    for (const [id, set] of this.ghostSets) {
+      set.visible = id === part.id;
+      if (!set.visible) continue;
+      for (const m of set.children) {
+        m.count = good.length;
+        good.forEach(({ x, z }, i) => {
+          const c = placementCenter(this.map.grid, unit, { x, z, rot: plan.rot, floor: plan.floor });
+          m.setMatrixAt(i, M4.makeRotationY(rotToRadians(plan.rot)).setPosition(c.x, c.y, c.z));
+        });
+        m.instanceMatrix.needsUpdate = true;
+      }
+    }
+    this.ghosts.visible = true;
+    this.models.visible = this.arrow.visible = false;
+    this.root.visible = true;
+  }
+
   /** 消すモードで、選んでいるパーツの足元を赤くする。 */
   mark(part, pl) {
-    this.show(part, pl, { ok: false });
-    this.models.visible = this.arrow.visible = false;
+    this.setPlates(footprintCells(part, pl.x, pl.z, pl.rot), this.plateY(part, pl.floor));
+    this.models.visible = this.ghosts.visible = this.arrow.visible = false;
+    this.root.visible = true;
   }
 
   /** 足元の枠をゆっくり光らせる。 */
   update(time) {
     const k = 0.5 + 0.5 * Math.sin(time * 5);
-    this.fill.opacity = 0.22 + k * 0.22;
-    this.edge.opacity = 0.65 + k * 0.35;
+    this.fill.material.opacity = 0.22 + k * 0.22;
+    this.edge.material.opacity = 0.65 + k * 0.35;
   }
 
   hide() { this.root.visible = false; }

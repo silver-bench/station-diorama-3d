@@ -1,11 +1,16 @@
-// 3つの画面サイズで実際に遊んで確かめる。 使い方: npm run e2e
+// 3つの画面サイズで実際に遊んで確かめる。 使い方: npm run e2e（全部） / npm run e2e -- iphone（pc・iphone・ipad・common を選ぶ）
+// 1つずつ別々に起動すれば、同時に走らせられる（ポートとレポートは分かれる。ただし FPS は低めに出る）。
 // ブラウザは PC に入っている Edge を使う（BROWSER_CHANNEL=chrome で変更できる）。
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-const PORT = 8931;
+const ALL = ["pc", "iphone", "ipad", "common"];
+const only = process.argv.slice(2);
+if (only.some((n) => !ALL.includes(n))) throw new Error(`使えるのは ${ALL.join(" / ")}`);
+const wants = (name) => !only.length || only.includes(name);
+const PORT = 8931 + (only.length ? 1 + ALL.indexOf(only[0]) : 0);
 const BASE = `http://localhost:${PORT}/`;
 const shots = new URL("../tmp_shots/", import.meta.url);
 const shot = (page, name) => page.screenshot({ path: fileURLToPath(new URL(`${name}.png`, shots)) });
@@ -61,9 +66,9 @@ async function measure(page, seconds = 5) {
 
 /** 画面の外にはみ出した、または重なったボタン。 */
 const layoutProblems = (page) => page.evaluate(() => {
-  const boxes = [...document.querySelectorAll("#hud button, #status, #master, #eyeBack, #draft, #toast.on, #testBtn")]
+  const boxes = [...document.querySelectorAll("#hud button, #status, #master, #eyeBack, #toast.on, #testBtn")]
     .filter((e) => e.getClientRects().length && !e.closest("#cards"))
-    .map((e) => ({ e, name: e.id || e.dataset.mode || e.dataset.view || e.dataset.move || e.className, r: e.getBoundingClientRect() }));
+    .map((e) => ({ e, name: e.id || e.dataset.mode || e.dataset.view || e.className, r: e.getBoundingClientRect() }));
   const out = boxes.filter(({ r }) => r.left < 0 || r.top < 0 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1).map((b) => `はみ出し ${b.name}`);
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
@@ -87,7 +92,7 @@ const screenOf = (page, x, z, f = 0) => page.evaluate(([x, z, f]) => {
 }, [x, z, f]);
 
 /** カメラを平行移動して、そのマスを画面の中ほどに出す（せまい画面では端が外にあるため）。 */
-async function tapCell(page, options, x, z) {
+async function lookAt(page, x, z) {
   await page.evaluate(([x, z]) => {
     const { grid, rig } = window.game;
     const offset = rig.camera.position.clone().sub(rig.controls.target);
@@ -96,79 +101,158 @@ async function tapCell(page, options, x, z) {
     rig.controls.update();
   }, [x, z]);
   await page.waitForTimeout(250);
+}
+
+async function pointAt(page, options, x, z) {
   const p = await screenOf(page, x, z);
   if (!p) throw new Error(`${options.name}: マス (${x},${z}) が画面に出ていません`);
+  return p;
+}
+
+async function tapCell(page, options, x, z) {
+  await lookAt(page, x, z);
+  const p = await pointAt(page, options, x, z);
   if (options.hasTouch) await page.touchscreen.tap(p.x, p.y);
   else await page.mouse.click(p.x, p.y);
   await page.waitForTimeout(150);
 }
 
+/** 指（PC はマウス）で from から to までなぞる。during は、はなす前に呼ぶ。 */
+async function dragCells(page, options, from, to, during) {
+  await lookAt(page, (from[0] + to[0]) / 2, (from[1] + to[1]) / 2);
+  const a = await pointAt(page, options, ...from), b = await pointAt(page, options, ...to);
+  const steps = Array.from({ length: 8 }, (_, i) => ({ x: a.x + ((b.x - a.x) * (i + 1)) / 8, y: a.y + ((b.y - a.y) * (i + 1)) / 8 }));
+  if (options.hasTouch) {
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+    await send("touchStart", [a]);
+    for (const p of steps) { await send("touchMove", [p]); await page.waitForTimeout(20); }
+    await page.waitForTimeout(200);
+    await during?.();
+    await send("touchEnd", []);
+    await cdp.detach();
+  } else {
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    for (const p of steps) { await page.mouse.move(p.x, p.y); await page.waitForTimeout(20); }
+    await page.waitForTimeout(200);
+    await during?.();
+    await page.mouse.up();
+  }
+  await page.waitForTimeout(150);
+}
+
 const stateOf = (page) => page.evaluate(() => {
-  const g = window.game, s = g.builder.status();
+  const g = window.game, { preview } = g;
   return {
     coins: g.progress.coins,
     count: g.map.placements.size,
-    draft: s && { ok: s.ok, reason: s.reason, x: s.x, z: s.z, rot: s.rot, cells: s.cells.length },
-    panel: !document.getElementById("draft").hidden,
-    cards: !document.getElementById("build").hidden,
-    message: document.getElementById("draftMsg").textContent,
+    rows: g.map.serialize().map(String).sort().join("|"),
+    preview: preview.root.visible,
+    plates: preview.root.visible ? preview.fill.count : 0,
+    cost: document.getElementById("cost").hidden ? "" : document.getElementById("cost").textContent,
     toast: document.querySelector("#toast.on")?.textContent ?? "",
     busy: g.sim.trains.busy,
+    badges: [...g.view.people.values()].filter((v) => v.bubble).length,
   };
 });
 
-/** 仮置き → 調整 → 確定 を実際のタップで通す。 */
-async function draftFlow(page, options, result) {
+/** 1アクション配置・一括配置・もどす を、実際のタップとドラッグで通す。 */
+async function buildFlow(page, options, result) {
   const { name } = options;
   const part = (label) => press(page, options, `#cards .part:has-text("${label}")`);
-  const button = (id) => press(page, options, id);
   await press(page, options, '#modes [data-mode="place"]');
 
   // コインを正確に比べる間は、乗客の支払いが入らないように時間を止める
   const running = (on) => page.evaluate((on) => { window.game.dayEnding = !on; }, on);
-  await running(false);
-
-  // 仮置きのスクショは、プレイヤーが見るとおり診断HUDを隠して撮る
+  // スクショは、プレイヤーが見るとおり診断HUDを隠して撮る
   const hud = (on) => page.evaluate((on) => { document.getElementById("debugHud").style.visibility = on ? "" : "hidden"; }, on);
+  const undo = async () => { await press(page, options, "#undoBtn"); await page.waitForTimeout(100); return stateOf(page); };
+  await running(false);
   await hud(false);
 
-  // 線路：左はしにはみ出す場所をタップする
-  await part("せんろ");
+  // 1アクション配置
+  await part("ベンチ");
   const start = await stateOf(page);
-  await tapCell(page, options, 0, 12);
+  await press(page, options, "#rotateBtn");
+  if (!options.hasTouch) {
+    await lookAt(page, 4, 12);
+    const p = await pointAt(page, options, 4, 7);
+    await page.mouse.move(p.x, p.y);
+    await page.waitForTimeout(150);
+    const h = await stateOf(page);
+    check(`${name}: マウスを乗せるとプレビューだけ出る`, h.preview && h.rows === start.rows, String(h.plates));
+  }
+  await tapCell(page, options, 17, 7);
+  await shot(page, `${name}-8-placed`);
   let s = await stateOf(page);
-  check(`${name}: タップは仮置き（コインも駅も変わらない）`, s.panel && !s.cards && s.coins === start.coins && s.count === start.count, JSON.stringify(s));
-  check(`${name}: はみ出す線路は中のマスだけ光る`, s.draft.ok && s.draft.x < 0 && s.draft.cells < 4, JSON.stringify(s.draft));
-  await page.waitForTimeout(400);
-  await shot(page, `${name}-8-draft`);
+  const bench = await page.evaluate(() => [...window.game.map.placements.values()].at(-1));
+  check(`${name}: 1回のタップで、回した向きのまま置かれる`, s.count === start.count + 1 && s.coins === start.coins - 30 && bench.part === "bench_std" && bench.rot === 1, JSON.stringify(bench));
+  check(`${name}: 置けたらトーストが出て、プレビューは消える`, s.toast.includes("おいたよ") && !s.preview, s.toast);
   result.layout.push(...(await layoutProblems(page)));
-
-  const from = s.draft;
-  await button('#arrows [data-move="up"]');
-  await button('#arrows [data-move="right"]');
+  const one = s;
+  await tapCell(page, options, 17, 7);
   s = await stateOf(page);
-  check(`${name}: 矢印で1マスずつ動く`, s.draft.z === from.z - 1 && s.draft.x === from.x + 1, JSON.stringify([from, s.draft]));
-  await button('#arrows [data-move="down"]');
-  await button('#arrows [data-move="left"]');
-  check(`${name}: 線路は回せない`, await page.isDisabled("#draftRotate"));
+  check(`${name}: 置けないときは理由が出て、何も変わらない`, s.toast.includes("ぶつかってるよ") && s.rows === one.rows && s.coins === one.coins, s.toast);
+  await shot(page, `${name}-9-refused`);
+  s = await undo();
+  check(`${name}: もどすで1個の配置が戻る`, s.rows === start.rows && s.coins === start.coins && (await page.isDisabled("#undoBtn")));
 
-  await button("#draftOk");
-  await page.waitForTimeout(220);
-  await shot(page, `${name}-9-placed`);
+  // 四角の一括配置
+  await part("ホームの");
+  let mid;
+  await dragCells(page, options, [6, 11], [11, 13], async () => { mid = await stateOf(page); await shot(page, `${name}-10-rect`); });
   s = await stateOf(page);
-  check(`${name}: 確定でトーストが出て置かれる`, s.toast.includes("おいたよ") && !s.panel && s.cards && s.count === start.count + 1 && s.coins < start.coins, JSON.stringify(s));
+  check(`${name}: なぞっている間は枠と合計だけ出る`, mid.plates === 18 && mid.cost === "🪙180" && mid.rows === start.rows, JSON.stringify([mid.plates, mid.cost]));
+  check(`${name}: はなすと四角にしきつめる`, s.count === start.count + 18 && s.coins === start.coins - 180 && !s.cost && !s.preview, JSON.stringify([s.count - start.count, s.coins, s.toast]));
+  s = await undo();
+  check(`${name}: 四角の一括配置は1回のもどすで戻る`, s.rows === start.rows && s.coins === start.coins);
+
+  // 1列の一括配置。とちゅうの線路はとばす
+  await part("せんろ");
+  await tapCell(page, options, 9, 12);
+  const rail = await stateOf(page);
+  check(`${name}: 線路もタップなら1個だけ置かれる`, rail.count === start.count + 1 && rail.coins === start.coins - 10);
+  await dragCells(page, options, [5, 12], [14, 13], async () => { mid = await stateOf(page); await shot(page, `${name}-11-line`); });
+  s = await stateOf(page);
+  const row = await page.evaluate(() => Array.from({ length: 24 }, (_, x) => (window.game.map.floorAt(0, x, 12) ? 1 : 0)).join(""));
+  check(`${name}: 線路が1列につながる（ある線路はとばす）`, mid.plates === 10 && row === "000001111111111000000000" && s.coins === rail.coins - 15, JSON.stringify([mid.plates, mid.cost, row]));
   result.layout.push(...(await layoutProblems(page)));
+  s = await undo();
+  check(`${name}: 1列の一括配置は1回のもどすで戻る`, s.rows === rail.rows && s.coins === rail.coins);
+  await undo();
 
-  await tapCell(page, options, 0, 12);
+  await part("てすり");
+  await dragCells(page, options, [5, 6], [5, 8]);
   s = await stateOf(page);
-  check(`${name}: 置けないときは理由が出る`, !s.draft.ok && s.message.includes("もう せんろが あるよ") && s.toast.includes("❌"), JSON.stringify(s));
-  await page.waitForTimeout(300);
-  await shot(page, `${name}-10-refused`);
-  result.layout.push(...(await layoutProblems(page)));
-  await button("#draftCancel");
+  check(`${name}: さくがたて1列に置かれる`, s.count === start.count + 3 && s.coins === start.coins - 30, JSON.stringify([s.count - start.count, s.toast]));
+  await undo();
+
+  if (options.hasTouch) {
+    // なぞっている途中で2本目の指が触れたら、置かずに取りやめる
+    await part("きほんの");
+    await lookAt(page, 8, 12);
+    const a = await pointAt(page, options, 6, 11), b = await pointAt(page, options, 10, 13);
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+    await send("touchStart", [{ ...a, id: 0 }]);
+    await send("touchMove", [{ ...b, id: 0 }]);
+    await send("touchStart", [{ ...b, id: 0 }, { x: b.x, y: b.y + 90, id: 1 }]);
+    await send("touchMove", [{ ...b, id: 0 }, { x: b.x + 5, y: b.y + 120, id: 1 }]);
+    await send("touchEnd", []);
+    await cdp.detach();
+    await page.waitForTimeout(200);
+    s = await stateOf(page);
+    check(`${name}: 2本指にすると一括配置を取りやめる`, s.rows === start.rows && !s.preview && !s.cost);
+    await page.evaluate(() => window.game.rig.home());
+  }
+
+  // 消したものも戻せる
+  await press(page, options, '#modes [data-mode="erase"]');
+  await page.evaluate(() => { const g = window.game; g.erase(g.map.objectAt(0, 4, 8)); });
+  check(`${name}: けしたパーツも、もどすで戻る`, (await stateOf(page)).count === start.count - 1 && (await undo()).rows === start.rows);
+  await press(page, options, '#modes [data-mode="place"]');
   await hud(true);
-  s = await stateOf(page);
-  check(`${name}: やめると閉じる`, !s.panel && s.cards && !s.draft);
 
   // 電車がいる間に置く
   await running(true);
@@ -176,38 +260,33 @@ async function draftFlow(page, options, result) {
   await page.waitForFunction(() => window.game.sim.trains.busy, null, { timeout: 60000 });
   const before = await stateOf(page);
   await tapCell(page, options, 7, 8);
-  await button("#draftOk");
   s = await stateOf(page);
   check(`${name}: 電車がいる間も置ける`, before.busy && s.count === before.count + 1, JSON.stringify([before.busy, s.count - before.count, s.toast]));
-
-  // 回して置く
-  await part("ベンチ");
-  await tapCell(page, options, 17, 12);
-  await button("#draftRotate");
-  s = await stateOf(page);
-  check(`${name}: かいてんで90度回る`, s.draft.rot === 1, JSON.stringify(s.draft));
-  await button("#draftCancel");
 
   // 検証モード
   await running(false);
   const real = (await stateOf(page)).coins;
-  await button("#testBtn");
+  await press(page, options, "#testBtn");
   await part("じはんき");
   await tapCell(page, options, 15, 8);
-  await button("#draftOk");
   s = await stateOf(page);
-  check(`${name}: 検証モードはコインが減らない`, s.coins === 99999 && (await page.textContent("#coins")) === "99999", JSON.stringify(s));
-  await page.waitForTimeout(300);
-  await shot(page, `${name}-11-testmode`);
+  check(`${name}: 検証モードはコインが減らない`, s.coins === 99999 && (await page.textContent("#coins")) === "99999", s.toast);
   result.layout.push(...(await layoutProblems(page)));
-  await button("#testBtn");
+  await press(page, options, "#testBtn");
   check(`${name}: 検証モードを切ると元の持ち数`, (await stateOf(page)).coins === real, String(real));
   await running(true);
   await press(page, options, '#modes [data-mode="look"]');
 }
 
+/** 上と下の部品にはさまれた、駅が見える帯の高さの割合。 */
+const openRatio = (page) => page.evaluate(() => {
+  const rects = (q) => [...document.querySelectorAll(q)].map((e) => e.getBoundingClientRect()).filter((r) => r.height);
+  const top = Math.max(...rects("#status, #master, #right button").map((r) => r.bottom));
+  return (Math.min(...rects("#bottom button").map((r) => r.top)) - top) / innerHeight;
+});
+
 try {
-  for (const options of VIEWPORTS) {
+  for (const options of VIEWPORTS.filter((v) => wants(v.name))) {
     const { name } = options;
     const { context, page } = await open(options);
     const result = (report.viewports[name] = {});
@@ -233,6 +312,18 @@ try {
     if (options.viewport.width < options.viewport.height) check(`${name}: マップの四すみが画面に入る`, !outside.length, JSON.stringify(outside));
     await shot(page, `${name}-2-play`);
     result.layout = await layoutProblems(page);
+    check(`${name}: みるモードではパーツバーが出ない`, !(await page.isVisible("#build")));
+    result.openLook = await openRatio(page);
+    // お悩みの人がたくさんいるときも、バッジは4個まで
+    result.badgesMax = 0;
+    for (let i = 0; i < 20; i++) {
+      result.badgesMax = Math.max(result.badgesMax, (await stateOf(page)).badges);
+      await page.waitForTimeout(300);
+    }
+    check(`${name}: 吹き出しは4個まで`, result.badgesMax > 0 && result.badgesMax <= 4, String(result.badgesMax));
+    await page.evaluate(() => { document.getElementById("debugHud").style.visibility = "hidden"; });
+    await shot(page, `${name}-2b-worry`);
+    await page.evaluate(() => { document.getElementById("debugHud").style.visibility = ""; });
 
     await press(page, options, '#floors [data-view="0"]');
     result.floor1 = await measure(page, 2);
@@ -241,6 +332,8 @@ try {
     await press(page, options, '#modes [data-mode="place"]');
     await page.waitForTimeout(500);
     await shot(page, `${name}-4-place`);
+    result.openPlace = await openRatio(page);
+    if (name === "iphone") check("iphone: おくモードでも画面の半分以上が駅", result.openPlace >= 0.5, result.openPlace.toFixed(2));
     result.layout.push(...(await layoutProblems(page)));
     await press(page, options, '#modes [data-mode="look"]');
     await press(page, options, "#eyeBtn");
@@ -252,10 +345,11 @@ try {
       await press(page, options, "#eyeBack");
     }
 
-    await draftFlow(page, options, result);
+    await buildFlow(page, options, result);
 
     // データひきつぎ：書き出し → さいしょから → 読み込み → 元に戻る
     await press(page, options, "#menuBtn");
+    await press(page, options, '#card button:has-text("データひきつぎ")');
     await press(page, options, '#card button:has-text("かきだす")');
     const code = await page.inputValue("#card textarea");
     await shot(page, `${name}-6-export`);
@@ -267,6 +361,7 @@ try {
     });
     const before = await page.evaluate((c) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(c.slice(8)), (x) => x.charCodeAt(0)))).progress.coins, code);
     await press(page, options, "#menuBtn");
+    await press(page, options, '#card button:has-text("データひきつぎ")');
     await press(page, options, '#card button:has-text("よみこむ")');
     await page.fill("#card textarea", code);
     await press(page, options, '#card .buttons button:has-text("よみこむ")');
@@ -278,8 +373,15 @@ try {
 
     // 「おと なし」で開きなおすと AudioContext を作らない
     await press(page, options, "#startBtn");
+    await press(page, options, "#menuBtn");
+    await page.waitForTimeout(400); // 開く動きが終わるまで
+    await shot(page, `${name}-12-menu`);
     await press(page, options, "#muteBtn");
     check(`${name}: 「おと なし」で閉じる`, await page.evaluate(() => window.game.audio.ctx === null && window.game.audio.state === "off"));
+    await press(page, options, "#muteBtn");
+    check(`${name}: メニューの「おと」で、その場でまた鳴る`, await page.evaluate(() => window.game.audio.ctx !== null));
+    await press(page, options, "#muteBtn");
+    await press(page, options, '#card button:has-text("とじる")');
     await page.waitForTimeout(1200);
     await page.reload();
     await page.waitForSelector("#startBtn:not([disabled])", { timeout: 60000 });
@@ -290,20 +392,22 @@ try {
     await context.close();
   }
 
-  for (const query of ["?debug=0", ""]) {
+  for (const query of wants("common") ? ["?debug=0", ""] : []) {
     const { context, page } = await open(VIEWPORTS[0], query);
     check(`HUD は出ない（${query || "指定なし"}）`, await page.evaluate(() => !document.getElementById("debugHud") && !document.getElementById("testBtn") && !window.game));
     await context.close();
   }
 
-  const { context, page } = await open(VIEWPORTS[0]);
-  const icons = await page.evaluate(async () => {
-    const manifest = await (await fetch("./manifest.webmanifest")).json();
-    const urls = [...manifest.icons.map((i) => i.src), document.querySelector('link[rel="apple-touch-icon"]').getAttribute("href")];
-    return Promise.all(urls.map(async (u) => (await fetch(u)).status));
-  });
-  check("manifest とアイコンが読める", icons.every((s) => s === 200), icons.join(","));
-  await context.close();
+  if (wants("common")) {
+    const { context, page } = await open(VIEWPORTS[0]);
+    const icons = await page.evaluate(async () => {
+      const manifest = await (await fetch("./manifest.webmanifest")).json();
+      const urls = [...manifest.icons.map((i) => i.src), document.querySelector('link[rel="apple-touch-icon"]').getAttribute("href")];
+      return Promise.all(urls.map(async (u) => (await fetch(u)).status));
+    });
+    check("manifest とアイコンが読める", icons.every((s) => s === 200), icons.join(","));
+    await context.close();
+  }
 } finally {
   await browser.close();
   server.kill();
@@ -312,6 +416,6 @@ try {
 for (const [name, v] of Object.entries(report.viewports)) check(`${name}: ボタンのはみ出し・重なりなし`, !v.layout.length, [...new Set(v.layout)].join(" / "));
 check("JSエラー 0件", !report.jsErrors.length, report.jsErrors.join(" / "));
 check("HTTPエラー 0件", !report.httpErrors.length, report.httpErrors.join(" / "));
-await writeFile(new URL("report.json", shots), JSON.stringify(report, null, 2));
+await writeFile(new URL(`report${only.map((n) => `-${n}`).join("")}.json`, shots), JSON.stringify(report, null, 2));
 console.log(JSON.stringify(report, null, 2));
 process.exitCode = report.checks.every((c) => c.ok) ? 0 : 1;

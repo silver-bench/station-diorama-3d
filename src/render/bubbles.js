@@ -1,46 +1,45 @@
 import * as THREE from "three";
-import { canvasTexture, fitText } from "./materials.js";
+import { canvasTexture } from "./materials.js";
 
-export const BUBBLE_SIZE = [0.168, 0.056];
+export const BADGE_SIZE = 0.042; // カメラから 1m の面での大きさ（画面の高さの約 6%）
+const COIN_SIZE = [0.084, 0.028];
 
-export const BUBBLE_TEXT = {
-  crowd: "💢 こんでるよ〜",
-  stairs: "💦 かいだんムリ…",
-  thirst: "🥤 のみたいな",
-  rest: "🪑 すわりたいな",
-  noroute: "❓ みちが ないよ",
-  thanks: "😊 ありがとう！",
-};
+const ICONS = { crowd: "💢", stairs: "💦", thirst: "🥤", rest: "🪑", noroute: "❓", thanks: "😊" };
 
 const cache = new Map();
-function bubbleMaterial(text, style) {
-  const key = `${style}|${text}`;
-  if (cache.has(key)) return cache.get(key);
-  const tex = canvasTexture(384, 128, (g) => {
-    if (style === "coin") {
-      g.lineWidth = 14; g.lineJoin = "round"; g.strokeStyle = "#fff"; g.fillStyle = "#d97800";
-      g.font = "bold 64px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
-      g.strokeText(text, 192, 60); g.fillText(text, 192, 60);
-      return;
-    }
-    g.fillStyle = style === "good" ? "#fff6c9" : "#ffffff";
-    g.strokeStyle = style === "good" ? "#ffb52e" : "#4a90d9";
-    g.lineWidth = 7;
-    g.beginPath(); g.roundRect(6, 6, 372, 88, 40); g.fill(); g.stroke();
-    g.beginPath(); g.moveTo(174, 91); g.lineTo(192, 120); g.lineTo(210, 91); g.fill();
-    g.beginPath(); g.moveTo(172, 95); g.lineTo(192, 121); g.lineTo(212, 95); g.stroke();
-    g.fillStyle = "#26323b"; fitText(g, text, 192, 52, 344, 42);
-  });
-  const m = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, sizeAttenuation: false });
-  cache.set(key, m);
-  return m;
+function material(key, w, h, draw) {
+  if (!cache.has(key)) cache.set(key, new THREE.SpriteMaterial({ map: canvasTexture(w, h, draw), transparent: true, depthTest: false, sizeAttenuation: false }));
+  return cache.get(key);
 }
 
-/** 画面上でいつも同じ大きさに見えるフキダシ。 */
-export function createBubble(text, style = "worry") {
-  const s = new THREE.Sprite(bubbleMaterial(text, style));
-  s.center.set(0.5, 0.05);
-  s.scale.set(...BUBBLE_SIZE, 1);
+function sprite(mat, w, h) {
+  const s = new THREE.Sprite(mat);
+  s.center.set(0.5, 0);
+  s.scale.set(w, h, 1);
   s.renderOrder = 20;
   return s;
+}
+
+/** お客さんの頭の上に出す、アイコンだけの丸いバッジ。画面上でいつも同じ大きさに見える。 */
+export function createBadge(kind, scale) {
+  const good = kind === "thanks";
+  const mat = material(kind, 128, 128, (g) => {
+    g.fillStyle = good ? "#fff6c9" : "#ffffff";
+    g.strokeStyle = good ? "#ffb52e" : "#4a90d9";
+    g.lineWidth = 8;
+    g.beginPath(); g.arc(64, 64, 58, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.fillStyle = "#26323b"; g.font = "72px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(ICONS[kind], 64, 69);
+  });
+  return sprite(mat, BADGE_SIZE * scale, BADGE_SIZE * scale);
+}
+
+/** 「+10🪙」のように、うかんで消える文字。 */
+export function createCoinText(text, scale) {
+  const mat = material(`coin|${text}`, 384, 128, (g) => {
+    g.lineWidth = 16; g.lineJoin = "round"; g.strokeStyle = "#fff"; g.fillStyle = "#d97800";
+    g.font = "bold 88px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.strokeText(text, 192, 66); g.fillText(text, 192, 66);
+  });
+  return sprite(mat, COIN_SIZE[0] * scale, COIN_SIZE[1] * scale);
 }

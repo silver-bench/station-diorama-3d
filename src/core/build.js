@@ -1,98 +1,134 @@
-import { footprint } from "./world/grid.js";
+const HISTORY_MAX = 50;
 
 /**
- * 仮置き → 位置と向きの調整 → 確定。確定するまでコインも駅も変わらない。
- * draft の cx / cz はパーツの中心（マス単位）。回しても位置がずれないように中心で持つ。
+ * 配置・一括配置・削除と、その取り消し（もどす）。
+ * 置き方の計画（plan）を先に作り、プレビューと実際の配置で同じものを使う。
+ * plan = { ok, reason, partId, floor, rot, cells: [{ x, z, ok, reason }], items: [{ x, z, rot, len, paid }], replaces, cost }
  */
 export class Builder {
   constructor({ map, progress }) {
     this.map = map;
     this.progress = progress;
-    this.draft = null;
+    this.history = [];
   }
 
-  part() { return this.map.catalog.get(this.draft.partId); }
+  /** n マス（線路以外は n 個）の値段。線路は 1 本分の値段をマスで割り、切り上げる。 */
+  price(part, n) { return part.behavior === "rail" ? Math.ceil((part.cost * n) / part.size[0]) : part.cost * n; }
 
-  /** 仮置きの左上のマス。 */
-  origin({ cx, cz, rot } = this.draft) {
-    const [w, d] = footprint(this.part(), rot);
-    return { x: Math.round(cx - w / 2), z: Math.round(cz - d / 2) };
-  }
+  canPay(cost) { return this.progress.testMode || cost <= this.progress.coins; }
 
-  /** 仮置きを始める。すでに仮置き中なら、その場所へ移す。 */
-  start(partId, { cx, cz, level, floor }, rot) {
-    this.draft = { partId, cx, cz, level, floor, rot };
-    this.clamp();
-    return this.draft;
-  }
-
-  move(dx, dz) {
-    if (!this.draft) return;
-    const { x, z } = this.origin();
-    const [w, d] = footprint(this.part(), this.draft.rot);
-    this.draft.cx = x + dx + w / 2;
-    this.draft.cz = z + dz + d / 2;
-    this.clamp();
-  }
-
-  /** パーツが1マスもマップにかからない場所へは動かさない。 */
-  clamp() {
-    const { grid } = this.map;
-    const [w, d] = footprint(this.part(), this.draft.rot);
-    const { x, z } = this.origin();
-    const nx = Math.max(1 - w, Math.min(grid.width - 1, x));
-    const nz = Math.max(1 - d, Math.min(grid.depth - 1, z));
-    if (nx !== x) this.draft.cx = nx + w / 2;
-    if (nz !== z) this.draft.cz = nz + d / 2;
-  }
-
-  /** 次の向きにする。回せないパーツなら false。 */
-  rotate() {
-    if (!this.draft) return false;
-    const { rotations } = this.part();
-    if (rotations.length < 2) return false;
-    this.draft.rot = rotations[(rotations.indexOf(this.draft.rot) + 1) % rotations.length];
-    this.clamp();
-    return true;
-  }
-
-  cancel() { this.draft = null; }
-
-  /** その場所に置いたらどうなるか。{ ok, reason, cells, segments, replaces, cost, x, z, floor, rot } */
-  evaluate(partId, floor, x, z, rot) {
-    const plan = this.map.plan(partId, floor, x, z, rot);
+  /** (x, z) を左上にして、1 個置いたらどうなるか。 */
+  single(partId, floor, x, z, rot) {
     const part = this.map.catalog.get(partId);
-    const cost = part.behavior === "rail" ? Math.ceil((part.cost * plan.cells.length) / part.size[0]) : part.cost;
-    const res = { ...plan, partId, floor, x, z, rot, cost };
-    if (res.ok && !this.progress.testMode && cost > this.progress.coins) return { ...res, ok: false, reason: "noCoins" };
-    return res;
+    const res = this.map.plan(partId, floor, x, z, rot);
+    const rail = part.behavior === "rail";
+    const cost = this.price(part, rail ? res.cells.length : 1);
+    const reason = res.reason ?? (this.canPay(cost) ? null : "noCoins");
+    return {
+      ok: !reason, reason, partId, floor, rot, x, z, cost, replaces: res.replaces,
+      cells: res.cells.map((c) => ({ ...c, ok: !reason, reason })),
+      items: reason ? [] : this.withPaid(part, res.segments.map((s) => ({ ...s, rot }))),
+    };
   }
 
-  /** いまの仮置きの判定。仮置きしていなければ null。 */
-  status() {
-    if (!this.draft) return null;
-    const { x, z } = this.origin();
-    const { partId, floor, rot, level } = this.draft;
-    return { ...this.evaluate(partId, floor, x, z, rot), level };
+  /**
+   * from から to までなぞったときの一括配置。part.drag が "rect" なら四角、"line" なら長いほうの軸に沿う 1 列。
+   * 置けないマスはとばす。コインが足りなければ、from に近いほうから買える分だけ置く。
+   */
+  stroke(partId, floor, from, to, rot) {
+    const { map } = this;
+    const part = map.catalog.get(partId);
+    const rail = part.behavior === "rail";
+    const alongX = Math.abs(to.x - from.x) >= Math.abs(to.z - from.z);
+    if (part.drag === "line") {
+      to = alongX ? { x: to.x, z: from.z } : { x: from.x, z: to.z };
+      // さくは列に沿う向き、線路は列と同じ向きにそろえる。
+      if (rail) rot = alongX ? 0 : 1;
+      else if ((rot % 2 === 0) !== alongX) rot = alongX ? rot - 1 : rot + 1;
+    }
+    const replaces = new Set(), cells = [];
+    let count = 0;
+    for (const z of range(from.z, to.z, map.grid.depth)) {
+      for (const x of range(from.x, to.x, map.grid.width)) {
+        const res = map.check(partId, floor, x, z, rot, rail ? 1 : undefined);
+        const base = map.floorAt(floor, x, z);
+        let reason = rail && base && map.part(base).behavior === "rail" ? "railFull" : res.reason;
+        if (!reason && !this.canPay(this.price(part, count + 1))) reason = "noCoins";
+        if (!reason) {
+          count++;
+          for (const old of res.replaces) replaces.add(old);
+        }
+        cells.push({ x, z, ok: !reason, reason });
+      }
+    }
+    const good = cells.filter((c) => c.ok);
+    const items = rail ? map.railSegments(good, rot, part.size[0]).map((s) => ({ ...s, rot })) : good.map(({ x, z }) => ({ x, z, rot }));
+    return {
+      bulk: true, ok: count > 0, reason: count ? null : mostCommon(cells.map((c) => c.reason)) ?? "outside",
+      partId, floor, rot, cells, cost: this.price(part, count), replaces: [...replaces],
+      items: this.withPaid(part, items),
+    };
   }
 
-  /** 確定する。置けないときは仮置きのまま理由を返す。置けたら placed に入れて返す。 */
-  confirm(refundOf = (pl) => pl.paid) {
-    const res = this.status();
-    if (!res?.ok) return res;
-    const part = this.part();
-    const refund = res.replaces.reduce((sum, old) => sum + refundOf(old), 0);
-    // 短い線路は、置いたマスの数だけ払う。消すときの返金も区切りごとに合わせる。
-    let cells = 0;
-    const price = (n) => (part.behavior === "rail" ? Math.ceil((part.cost * n) / part.size[0]) : part.cost);
-    const placed = res.segments.map((s) => {
-      const len = s.len ?? part.size[0];
-      const paid = part.behavior === "rail" ? price(cells + len) - price(cells) : part.cost;
-      cells += len;
-      return this.map.add(part.id, res.floor, s.x, s.z, res.rot, this.progress.testMode ? 0 : paid, s.len);
+  /** 消すときの返金のため、払った額を 1 つずつに分ける。合計は cost と同じになる。 */
+  withPaid(part, items) {
+    let n = 0;
+    return items.map((it) => {
+      const before = this.price(part, n);
+      n += part.behavior === "rail" ? it.len : 1;
+      return { ...it, paid: this.progress.testMode ? 0 : this.price(part, n) - before };
     });
-    this.draft = null; // 通知を受けた側が、仮置きの残りを見ないように先に消す
-    this.progress.adjustCoins(refund - res.cost);
-    return { ...res, placed };
   }
+
+  /** plan のとおりに置く。置いたものを返す。 */
+  place(plan, refundOf = (pl) => pl.paid) {
+    if (!plan.ok) return [];
+    const full = this.map.catalog.get(plan.partId).size[0];
+    const refund = plan.replaces.reduce((sum, old) => sum + refundOf(old), 0);
+    return this.apply(plan.replaces, plan.items.map(({ x, z, rot, paid, len }) => ({
+      part: plan.partId, floor: plan.floor, x, z, rot, paid, len: len === full ? undefined : len,
+    })), refund - plan.cost);
+  }
+
+  /** 消して返金する。消せるかどうかは、呼ぶ側が先に調べる。 */
+  erase(pl, refund = pl.paid) { this.apply([pl], [], refund); }
+
+  apply(removed, items, coins) {
+    const added = this.map.change(removed, items);
+    // 検証モードではコインが減らないので、もどすときにも増やさない。
+    this.history.push({ added, removed, coins: this.progress.testMode ? Math.max(0, coins) : coins });
+    if (this.history.length > HISTORY_MAX) this.history.shift();
+    this.progress.adjustCoins(coins);
+    return added;
+  }
+
+  get canUndo() { return this.history.length > 0; }
+
+  /**
+   * 直前の 1 回分（一括配置も 1 回、削除も 1 回）を取り消す。何もなければ null。
+   * 新しい順に戻すので、駅はかならずその操作の直前と同じになる。
+   */
+  undo() {
+    const last = this.history.pop();
+    if (!last) return null;
+    this.map.change(last.added, last.removed);
+    this.progress.adjustCoins(-last.coins);
+    return last;
+  }
+
+  clearHistory() { this.history = []; }
+}
+
+/** a から b へ、0〜size-1 の中だけを順に数える。 */
+function range(a, b, size) {
+  const step = a <= b ? 1 : -1, out = [];
+  const lo = Math.max(0, Math.min(a, b)), hi = Math.min(size - 1, Math.max(a, b));
+  for (let v = lo; v <= hi; v++) out.push(v);
+  return step > 0 ? out : out.reverse();
+}
+
+function mostCommon(list) {
+  const counts = new Map();
+  for (const v of list) counts.set(v, (counts.get(v) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
 }

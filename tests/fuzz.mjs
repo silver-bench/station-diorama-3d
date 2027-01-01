@@ -12,7 +12,8 @@ export function fuzz(from, to) {
         const part = catalog.parts[pick(catalog.parts.length)];
         if (part.behavior === "rail" && rnd() < 0.5) {
           const x = pick(27) - 3, z = pick(16);
-          for (const s of map.plan(part.id, 0, x, z, 0).segments) map.add(part.id, 0, s.x, s.z, 0, 0, s.len);
+          const r = pick(2);
+          for (const s of map.plan(part.id, 0, x, z, r).segments) map.add(part.id, 0, s.x, s.z, r, 0, s.len);
           sim.mapChanged();
         }
         const f = map.normalizeFloor(part, pick(2));

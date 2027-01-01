@@ -1,105 +1,73 @@
-// 仮置き → 調整 → 確定、線路のはみ出し・重なり、走行中の配置、検証モード。
+// 1アクション配置、ドラッグの一括配置（四角・1列）、もどす、線路のはみ出し・重なり、走行中の配置、検証モード。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Builder } from "../src/core/build.js";
-import { CONFIG, EventBus, Progress, StationMap, catalog, setup } from "./helpers.mjs";
+import { BUBBLE_MAX, pickBubbles } from "../src/render/bubblePick.js";
+import { CONFIG, EventBus, Progress, StationMap, catalog, seeded, setup } from "./helpers.mjs";
 
-function game() {
-  const g = setup();
-  g.builder = new Builder({ map: g.map, progress: g.progress });
-  /** (x, z) を左上にして仮置きする。 */
-  g.draft = (id, x, z, { f = 0, rot = 0 } = {}) => {
-    const [w, d] = rot % 2 ? [...catalog.get(id).size].reverse() : catalog.get(id).size;
-    g.builder.start(id, { cx: x + w / 2, cz: z + d / 2, level: f, floor: f }, rot);
-    return g.builder.status();
+function game(opts) {
+  const g = setup(opts);
+  const b = (g.builder = new Builder({ map: g.map, progress: g.progress }));
+  /** (x, z) を左上にした 1 個分の計画。 */
+  g.plan = (id, x, z, { f = 0, rot = 0 } = {}) => b.single(id, f, x, z, rot);
+  /** 計画して、そのまま置く。 */
+  g.put = (...args) => {
+    const plan = g.plan(...args);
+    assert.equal(plan.ok, true, `${args[0]}: ${plan.reason}`);
+    return b.place(plan);
   };
+  g.drag = (id, [x0, z0], [x1, z1], { f = 0, rot = 0 } = {}) => b.stroke(id, f, { x: x0, z: z0 }, { x: x1, z: z1 }, rot);
+  g.state = () => ({ rows: g.map.serialize().map(String).sort(), coins: g.progress.coins });
   return g;
 }
 const rails = (map, z) => Array.from({ length: map.grid.width }, (_, x) => (map.floorAt(0, x, z) ? 1 : 0)).join("");
+const okCells = (plan) => plan.cells.filter((c) => c.ok).map((c) => [c.x, c.z]);
 
-test("仮置き中はコインも駅も変わらず、確定して初めて置かれる", () => {
-  const { builder, draft, map, progress } = game();
-  const before = { n: map.placements.size, coins: progress.coins };
-  assert.equal(draft("bench_std", 3, 7).ok, true);
-  assert.deepEqual({ n: map.placements.size, coins: progress.coins }, before);
-  const res = builder.confirm();
-  assert.equal(res.ok, true);
-  assert.equal(builder.draft, null);
-  assert.equal(map.placements.size, before.n + 1);
+// ---- 1アクション配置 ----
+
+test("1回の操作で置かれ、コインが減る。計画だけでは何も変わらない", () => {
+  const { builder, plan, map, progress, state } = game();
+  const before = state();
+  const p = plan("bench_std", 3, 7, { rot: 1 });
+  assert.deepEqual(state(), before);
+  const [pl] = builder.place(p);
+  assert.equal(map.objectAt(0, 3, 7), pl);
+  assert.equal(pl.rot, 1);
   assert.equal(progress.coins, before.coins - 30);
 });
 
-test("仮置きを1マスずつ動かし、回して、確定する", () => {
-  const { builder, draft, map } = game();
-  draft("bench_std", 3, 7);
-  builder.move(1, 0);
-  builder.move(0, -1);
-  assert.deepEqual(builder.origin(), { x: 4, z: 6 });
-  for (let i = 0; i < 4; i++) assert.equal(builder.rotate(), true);
-  assert.deepEqual(builder.origin(), { x: 4, z: 6 }, "ひと回りしても場所はずれない");
-  builder.rotate();
-  assert.equal(builder.status().rot, 1);
-  const [pl] = builder.confirm().placed;
-  assert.equal(pl.rot, 1);
-  assert.equal(map.objectAt(0, pl.x, pl.z), pl);
-});
-
-test("やめると何も置かれない。回せないパーツは回らない", () => {
-  const { builder, draft, map } = game();
-  const n = map.placements.size;
-  draft("rail_straight", 0, 12);
-  assert.equal(builder.rotate(), false);
-  builder.cancel();
-  assert.equal(builder.status(), null);
-  assert.equal(builder.confirm(), null);
-  assert.equal(map.placements.size, n);
-});
-
-test("置けないときは理由が出て、仮置きのまま残る", () => {
-  const { builder, draft, progress } = game();
-  assert.equal(draft("bench_std", 4, 8).reason, "occupied");
-  assert.equal(builder.confirm().ok, false);
-  assert.ok(builder.draft);
-  assert.equal(draft("bench_std", 23, 7).reason, "outside");
+test("置けないときは理由が出て、何も変わらない", () => {
+  const { builder, plan, progress, state } = game();
+  const before = state();
+  assert.equal(plan("bench_std", 4, 8).reason, "occupied");
+  assert.equal(plan("bench_std", 23, 7).reason, "outside");
+  assert.deepEqual(builder.place(plan("bench_std", 4, 8)), []);
+  assert.deepEqual(state(), before);
+  assert.equal(builder.canUndo, false, "置けなかった操作は、もどすの対象にしない");
   progress.adjustCoins(-progress.coins);
-  assert.equal(draft("bench_std", 3, 7).reason, "noCoins");
-});
-
-test("仮置きは、1マスもマップにかからない場所へは動かせない", () => {
-  const { builder, draft } = game();
-  draft("rail_straight", 0, 12);
-  for (let i = 0; i < 40; i++) builder.move(-1, -1);
-  assert.deepEqual(builder.origin(), { x: -3, z: 0 });
-  for (let i = 0; i < 40; i++) builder.move(1, 1);
-  assert.deepEqual(builder.origin(), { x: 23, z: 15 });
+  assert.equal(plan("bench_std", 3, 7).reason, "noCoins");
 });
 
 test("はみ出した線路は、マップの中のマスにだけ置かれる", () => {
-  const { builder, draft, map, progress } = game();
-  const s = draft("rail_straight", -2, 12);
-  assert.equal(s.ok, true);
+  const { builder, plan, map, progress } = game();
+  const s = plan("rail_straight", -2, 12);
   assert.deepEqual(s.cells.map((c) => c.x), [0, 1]);
   assert.equal(s.cost, 5);
   const coins = progress.coins;
-  const res = builder.confirm();
-  assert.deepEqual(res.placed.map((p) => [p.x, p.len, p.paid]), [[0, 2, 5]]);
+  assert.deepEqual(builder.place(s).map((p) => [p.x, p.len, p.paid]), [[0, 2, 5]]);
   assert.equal(progress.coins, coins - 5);
   assert.ok(rails(map, 12).startsWith("1100"));
-  assert.equal(draft("rail_straight", 22, 12).cells.length, 2);
+  assert.equal(plan("rail_straight", 22, 12).cells.length, 2);
 });
 
 test("ある線路と重なる分はとばす。あいたマスが分かれていれば、分けて置く", () => {
-  const { builder, draft, map } = game();
-  draft("rail_straight", -3, 12); // x=0 だけ
-  builder.confirm();
-  draft("rail_straight", -1, 12); // x=1,2
-  assert.deepEqual(builder.status().cells.map((c) => c.x), [1, 2]);
-  builder.confirm();
-  draft("rail_straight", 4, 12); // x=4..7
-  builder.confirm();
-  const s = draft("rail_straight", 2, 12); // 2 は線路、3 はあき、4,5 は線路
-  assert.deepEqual(s.cells.map((c) => c.x), [3]);
-  builder.confirm();
+  const { plan, put, map } = game();
+  put("rail_straight", -3, 12); // x=0 だけ
+  assert.deepEqual(plan("rail_straight", -1, 12).cells.map((c) => c.x), [1, 2]);
+  put("rail_straight", -1, 12);
+  put("rail_straight", 4, 12);
+  assert.deepEqual(plan("rail_straight", 2, 12).cells.map((c) => c.x), [3]);
+  put("rail_straight", 2, 12);
   assert.ok(rails(map, 12).startsWith("111111110"));
 
   const m = new StationMap(map.grid, catalog);
@@ -108,16 +76,229 @@ test("ある線路と重なる分はとばす。あいたマスが分かれて�
 });
 
 test("新しく置けるマスがなければ「もう せんろが あるよ」。床の上には置けない", () => {
-  const { draft } = game();
-  assert.equal(draft("rail_straight", 4, 4).reason, "railFull");
-  assert.equal(draft("rail_straight", -2, 4).reason, "railFull");
-  assert.equal(draft("rail_straight", 2, 6).reason, "floorInWay");
+  const { plan } = game();
+  assert.equal(plan("rail_straight", 4, 4).reason, "railFull");
+  assert.equal(plan("rail_straight", -2, 4).reason, "railFull");
+  assert.equal(plan("rail_straight", 2, 6).reason, "floorInWay");
 });
 
+// ---- 四角の一括配置 ----
+
+test("四角：始点から終点まで床をしきつめる。どの角から始めても同じ", () => {
+  for (const [a, b] of [[[2, 11], [5, 13]], [[5, 13], [2, 11]], [[5, 11], [2, 13]]]) {
+    const { builder, drag, map, progress } = game();
+    const n = map.placements.size, coins = progress.coins;
+    const p = drag("floor_normal", a, b);
+    assert.equal(p.cells.length, 12);
+    assert.equal(p.cost, 0);
+    assert.deepEqual([p.cells[0].x, p.cells[0].z], a, "始点から順にならぶ");
+    assert.equal(builder.place(p).length, 12);
+    assert.equal(map.placements.size, n + 12);
+    assert.equal(progress.coins, coins);
+    for (let z = 11; z <= 13; z++) for (let x = 2; x <= 5; x++) assert.ok(map.isFloor(0, x, z));
+  }
+});
+
+test("四角：置けないマスはとばし、マップの外へなぞっても中だけに置く", () => {
+  const { builder, drag, map } = game();
+  const p = drag("platform_edge", [0, 3], [-5, 5]); // z=4 は線路
+  assert.deepEqual(okCells(p), [[0, 3], [0, 5]]);
+  assert.equal(p.cells.find((c) => c.z === 4).reason, "railInWay");
+  assert.equal(p.cost, 20);
+  builder.place(p);
+  assert.ok(map.isFloor(0, 0, 3) && map.isFloor(0, 0, 5));
+  const same = drag("floor_normal", [2, 6], [6, 7]);
+  assert.equal(same.ok, false);
+  assert.equal(same.reason, "same");
+  assert.equal(drag("floor_normal", [-3, -3], [-1, -1]).reason, "outside");
+});
+
+test("四角：ゆかを ホームのはしに置きかえると、もとの分は返金される", () => {
+  const { builder, drag, map, progress, state } = game();
+  builder.place(drag("platform_edge", [2, 11], [4, 11]));
+  const mid = state();
+  assert.equal(mid.coins, 270);
+  builder.place(drag("floor_normal", [2, 11], [4, 12]));
+  assert.equal(progress.coins, 300);
+  assert.equal(map.floorAt(0, 3, 11).part, "floor_normal");
+  builder.undo();
+  assert.deepEqual(state(), mid, "置きかえる前のパーツも戻る");
+});
+
+test("コインが足りないときは、始点に近いほうから買える分だけ置く", () => {
+  const { builder, drag, progress } = game();
+  progress.adjustCoins(35 - progress.coins);
+  const p = drag("platform_edge", [7, 12], [2, 12]);
+  assert.deepEqual(okCells(p), [[7, 12], [6, 12], [5, 12]]);
+  assert.equal(p.cells.at(-1).reason, "noCoins");
+  builder.place(p);
+  assert.equal(progress.coins, 5);
+  assert.equal(drag("platform_edge", [2, 13], [4, 13]).reason, "noCoins");
+});
+
+// ---- 1列の一括配置 ----
+
+test("1列：線路は長いほうの軸にそろい、1回で端から端まで引ける", () => {
+  const { builder, drag, map, progress, sim } = game();
+  const p = drag("rail_straight", [0, 12], [30, 14]);
+  assert.equal(p.rot, 0);
+  assert.equal(p.cells.length, 24);
+  assert.ok(p.cells.every((c) => c.z === 12 && c.ok));
+  assert.equal(p.cost, 60);
+  const placed = builder.place(p);
+  assert.deepEqual(placed.map((pl) => pl.x), [0, 4, 8, 12, 16, 20]);
+  assert.equal(placed.reduce((s, pl) => s + pl.paid, 0), 60);
+  assert.equal(progress.coins, 240);
+  assert.equal(rails(map, 12), "1".repeat(24));
+  sim.mapChanged();
+  assert.ok(sim.trains.trains.some((t) => t.z === 12), "つながったので電車が走る");
+});
+
+test("1列：ある線路はとばして、あいたところだけにつなぐ", () => {
+  const { builder, put, drag, map } = game();
+  put("rail_straight", 3, 12);
+  const p = drag("rail_straight", [9, 12], [1, 12]);
+  assert.deepEqual(okCells(p).map(([x]) => x), [9, 8, 7, 2, 1]);
+  assert.equal(p.cells.find((c) => c.x === 4).reason, "railFull");
+  assert.equal(p.cost, 13);
+  const placed = builder.place(p);
+  assert.deepEqual(placed.map((pl) => [pl.x, pl.len]), [[1, 2], [7, 3]]);
+  assert.equal(placed.reduce((s, pl) => s + pl.paid, 0), 13);
+  assert.ok(rails(map, 12).startsWith("0111111111"));
+  assert.equal(drag("rail_straight", [1, 12], [9, 12]).reason, "railFull");
+});
+
+test("1列：たてにも線路を引ける。セーブでき、電車の路線には数えない", () => {
+  const { builder, drag, map, sim } = game();
+  const p = drag("rail_straight", [22, 10], [21, 15]);
+  assert.equal(p.rot, 1);
+  const placed = builder.place(p);
+  assert.deepEqual(placed.map((pl) => [pl.x, pl.z, pl.len]), [[22, 10, undefined], [22, 14, 2]]);
+  for (let z = 10; z <= 15; z++) assert.ok(map.floorAt(0, 22, z));
+  const copy = new StationMap(map.grid, catalog);
+  copy.loadPlacements(JSON.parse(JSON.stringify(map.serialize())));
+  assert.deepEqual(copy.serialize(), map.serialize());
+  builder.place(drag("rail_straight", [0, 12], [23, 12]));
+  sim.mapChanged();
+  assert.equal(rails(map, 12), "1".repeat(24));
+  assert.ok(!sim.trains.trains.some((t) => t.z === 12), "たて向きが混じった列は走れない");
+});
+
+test("1列：さくは列に沿う向きにそろう。床のないマスはとばす", () => {
+  const { builder, drag, map } = game();
+  const row = drag("fence_rail", [18, 6], [23, 7], { f: 0, rot: 1 });
+  assert.equal(row.rot, 0);
+  assert.deepEqual(okCells(row), [[18, 6], [19, 6], [20, 6]]);
+  assert.equal(row.cells.at(-1).reason, "needFloor");
+  assert.equal(row.cost, 30);
+  builder.place(row);
+  assert.ok(map.isEdgeBlocked(0, 19, 6, 0));
+  const col = drag("fence_rail", [2, 6], [2, 8], { rot: 2 });
+  assert.equal(col.rot, 3);
+  assert.equal(builder.place(col).length, 3);
+  assert.ok(map.isEdgeBlocked(0, 2, 7, 3));
+  assert.equal(drag("fence_rail", [5, 6], [9, 6], { rot: 2 }).rot, 2, "もう沿っている向きは変えない");
+});
+
+// ---- もどす ----
+
+test("もどす：1個でも一括でも、1回で元に戻る。コインも戻る", () => {
+  const { builder, put, drag, state } = game();
+  assert.equal(builder.undo(), null);
+  const states = [state()];
+  put("vending_machine", 5, 8);
+  states.push(state());
+  builder.place(drag("floor_normal", [2, 11], [9, 14]));
+  states.push(state());
+  builder.place(drag("rail_straight", [0, 2], [23, 2]));
+  states.push(state());
+  builder.place(drag("fence_rail", [2, 14], [9, 14]));
+  while (states.length) {
+    assert.ok(builder.undo());
+    assert.deepEqual(state(), states.pop());
+  }
+  assert.equal(builder.canUndo, false);
+});
+
+test("もどす：けしたものも戻り、そのあと置いたところまでさかのぼれる", () => {
+  const { builder, put, map, state } = game();
+  const start = state();
+  const [pl] = put("bench_std", 3, 7);
+  const placed = state();
+  builder.erase(pl);
+  assert.deepEqual(state(), start);
+  builder.undo();
+  assert.deepEqual(state(), placed);
+  assert.equal(map.placements.get(pl.id), pl);
+  builder.undo();
+  assert.deepEqual(state(), start);
+});
+
+test("もどす：電車が走っている線路でも戻せて、駅は動きつづける", () => {
+  const { builder, drag, sim, map, run } = game();
+  builder.place(drag("platform_edge", [1, 11], [20, 11]));
+  builder.place(drag("rail_straight", [0, 12], [23, 12]));
+  sim.mapChanged();
+  const train = () => sim.trains.trains.find((t) => t.z === 12);
+  for (let i = 0; i < 600 && train().phase !== "stopped"; i++) run(0.1);
+  run(3);
+  builder.undo();
+  sim.mapChanged();
+  assert.equal(train(), undefined);
+  assert.equal(rails(map, 12), "0".repeat(24));
+  run(60);
+});
+
+test("もどす：営業中にでたらめに一括配置・削除・取り消しをしても、ずれない", () => {
+  for (let seed = 1; seed <= 4; seed++) {
+    const { builder, drag, map, sim, progress, run } = game({ seed });
+    const rnd = seeded(seed * 31), pick = (n) => Math.floor(rnd() * n);
+    progress.setTestMode(true);
+    const rows = () => map.serialize().map(String).sort();
+    const draggable = catalog.parts.filter((p) => p.drag), stack = [];
+    for (let i = 0; i < 60; i++) {
+      const r = rnd();
+      const before = rows();
+      if (r < 0.5) {
+        const p = drag(draggable[pick(draggable.length)].id, [pick(24), pick(16)], [pick(24), pick(16)], { f: pick(2), rot: pick(4) });
+        if (p.ok) { builder.place(p); stack.push(before); }
+      } else if (r < 0.7) {
+        const pl = [...map.placements.values()][pick(map.placements.size)];
+        if (pl && !sim.eraseBlocker(pl)) { builder.erase(pl); stack.push(before); }
+      } else if (stack.length) {
+        builder.undo();
+        assert.deepEqual(rows(), stack.pop(), `seed ${seed} / ${i}`);
+      }
+      sim.mapChanged();
+      run(0.5);
+    }
+    const copy = new StationMap(map.grid, catalog);
+    copy.loadPlacements(JSON.parse(JSON.stringify(map.serialize())));
+    assert.deepEqual(copy.serialize(), map.serialize());
+  }
+});
+
+// ---- 吹き出し ----
+
+test("バッジは最大 4 個。種類をばらけさせ、同じ種類は 2 個まで", () => {
+  const crowd = Array.from({ length: 30 }, (_, i) => ({ id: i, kind: "crowd", on: false }));
+  assert.equal(pickBubbles(crowd).size, 2);
+  const mixed = [...crowd, { id: 90, kind: "rest" }, { id: 91, kind: "thirst" }, { id: 92, kind: "stairs" }, { id: 93, kind: "thanks" }, { id: 94, kind: "noroute" }];
+  const ids = pickBubbles(mixed);
+  assert.equal(ids.size, BUBBLE_MAX);
+  assert.equal(BUBBLE_MAX, 4);
+  assert.ok(ids.has(93));
+  crowd[20].on = crowd[25].on = true;
+  assert.deepEqual([...pickBubbles(crowd)], [20, 25], "いま出ている人を優先する");
+  const near = [{ id: 1, kind: "rest", sx: 0, sy: 0 }, { id: 2, kind: "thirst", sx: 0.05, sy: 0 }, { id: 3, kind: "thirst", sx: 0.5, sy: 0 }, { id: 4, kind: "crowd", sx: 0.52, sy: 0 }];
+  assert.deepEqual([...pickBubbles(near, { size: 0.1 })], [4, 2], "重なる人は出さない");
+});
+
+// ---- 線路のセーブ、走行中、検証モード ----
+
 test("短い線路もセーブして読み直せる。こわれた長さは捨てる", () => {
-  const { builder, draft, map } = game();
-  draft("rail_straight", -2, 12);
-  builder.confirm();
+  const { put, map } = game();
+  put("rail_straight", -2, 12);
   const copy = new StationMap(map.grid, catalog);
   copy.loadPlacements(JSON.parse(JSON.stringify(map.serialize())));
   assert.deepEqual(copy.serialize(), map.serialize());
@@ -130,27 +311,22 @@ test("短い線路もセーブして読み直せる。こわれた長さは捨�
 });
 
 test("短い線路をつないで端から端までそろえると、電車が走る", () => {
-  const { builder, draft, sim } = game();
-  for (const x of [-2, 2, 6, 10, 14, 18, 22]) {
-    draft("rail_straight", x, 12);
-    assert.equal(builder.confirm().ok, true, `x=${x}`);
-  }
+  const { put, sim } = game();
+  for (const x of [-2, 2, 6, 10, 14, 18, 22]) put("rail_straight", x, 12);
   sim.mapChanged();
   assert.ok(sim.trains.trains.some((t) => t.z === 12));
 });
 
 test("電車が入線・停車・発車している間も、パーツを置ける", () => {
-  const { builder, draft, sim, run } = game();
+  const { put, sim, run } = game();
   const seen = new Set();
   const spots = { arriving: 2, stopped: 3, departing: 5 };
   for (let i = 0; i < 600 && seen.size < 3; i++) {
     run(0.2);
     const { phase } = sim.trains.trains[0];
     if (!(phase in spots) || seen.has(phase)) continue;
-    assert.equal(draft("station_sign", spots[phase], 7).ok, true, phase);
-    assert.equal(builder.confirm().ok, true, phase);
-    draft("rail_straight", 4 * seen.size, 12);
-    assert.equal(builder.confirm().ok, true, `${phase} の線路`);
+    put("station_sign", spots[phase], 7);
+    put("rail_straight", 4 * seen.size, 12);
     sim.mapChanged();
     seen.add(phase);
   }
@@ -159,22 +335,18 @@ test("電車が入線・停車・発車している間も、パーツを置け�
 });
 
 test("停車中にドアの前の床を置きかえても、電車は発車できる", () => {
-  const { builder, draft, sim, run } = game();
+  const { put, sim, run } = game();
   const train = sim.trains.trains[0];
   for (let i = 0; i < 600 && train.phase !== "stopped"; i++) run(0.1);
-  for (const door of train.doors) {
-    draft("floor_normal", door.x, door.z);
-    assert.equal(builder.confirm().ok, true);
-  }
+  for (const door of train.doors) put("floor_normal", door.x, door.z);
   sim.mapChanged();
   run(30);
   assert.notEqual(train.phase, "stopped");
 });
 
 test("電車が走っている線路だけは消せない", () => {
-  const { builder, draft, sim, map, run } = game();
-  draft("rail_straight", 0, 12);
-  const [other] = builder.confirm().placed;
+  const { put, sim, map, run } = game();
+  const [other] = put("rail_straight", 0, 12);
   sim.mapChanged();
   const onRoute = map.floorAt(0, 0, 4);
   assert.equal(sim.eraseBlocker(onRoute), null);
@@ -184,22 +356,19 @@ test("電車が走っている線路だけは消せない", () => {
   assert.equal(sim.eraseBlocker(other), null);
 });
 
-test("検証モードはコイン 99999 のまま減らず、OFF で元に戻る", () => {
-  const { builder, draft, progress } = game();
+test("検証モードはコイン 99999 のまま減らず、OFF で元に戻る。もどしても増えない", () => {
+  const { builder, put, progress } = game();
   progress.setTestMode(true);
   assert.equal(progress.coins, 99999);
-  for (const x of [2, 5]) {
-    draft("bench_std", x, 7);
-    const res = builder.confirm();
-    assert.equal(res.ok, true);
-    assert.equal(res.placed[0].paid, 0, "ただで置いたものは返金しない");
-  }
+  for (const x of [2, 5]) assert.equal(put("bench_std", x, 7)[0].paid, 0, "ただで置いたものは返金しない");
   assert.equal(progress.coins, 99999);
   assert.equal(progress.serialize().coins, 300, "99999 はセーブしない");
   progress.earn(20);
   progress.adjustCoins(10);
   assert.equal(progress.coins, 99999);
   progress.setTestMode(false);
+  assert.equal(progress.coins, 330);
+  builder.undo();
   assert.equal(progress.coins, 330);
 });
 
