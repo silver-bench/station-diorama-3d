@@ -29,16 +29,38 @@ export class StationMap {
     this.rebuild();
   }
 
+  /**
+   * セーブの行を読み込む。壊れた行、重なる行、置けない行（最上階をこえる階段など）は捨てる。
+   * 置けるかどうかは編集中と同じ check() で調べるため、床 → てすり → そのほか の順に置いてから、元の順に並べ直す。
+   */
   loadPlacements(rows) {
     this.placements.clear();
-    for (const [part, floor, x, z, rot, paid] of rows) {
-      const def = this.catalog.get(part);
-      // カタログから消えたパーツや範囲外のデータは捨てる。
-      if (!def || !this.grid.hasFloor(floor) || ![0, 1, 2, 3].includes(rot)) continue;
-      if (!footprintCells(def, x, z, rot).every((c) => this.grid.inBounds(c.x, c.z))) continue;
-      this.insert(part, floor, x, z, rot, Number(paid) || 0);
-    }
     this.rebuild();
+    const layer = { floor: 0, edge: 1 };
+    const found = (Array.isArray(rows) ? rows : [])
+      .map((row) => this.parseRow(row))
+      .filter(Boolean)
+      .map((row, order) => ({ ...row, order, layer: layer[this.catalog.get(row.part).slot] ?? 2 }))
+      .sort((a, b) => a.layer - b.layer || a.order - b.order);
+    const kept = [];
+    for (const r of found) {
+      const res = this.check(r.part, r.floor, r.x, r.z, r.rot);
+      if (!res.ok || res.replaces.length) continue;
+      const pl = this.insert(r.part, r.floor, r.x, r.z, r.rot, r.paid);
+      this.occupy(pl);
+      kept.push({ order: r.order, pl });
+    }
+    this.placements = new Map(kept.sort((a, b) => a.order - b.order).map(({ pl }) => [pl.id, pl]));
+    this.rebuild();
+  }
+
+  /** 1行の形を調べる。読めなければ null。 */
+  parseRow(row) {
+    if (!Array.isArray(row)) return null;
+    const [part, floor, x, z, rot, paid] = row;
+    if (!this.catalog.get(part) || ![floor, x, z].every(Number.isInteger) || ![0, 1, 2, 3].includes(rot)) return null;
+    if (!this.grid.hasFloor(floor)) return null;
+    return { part, floor, x, z, rot, paid: Number.isFinite(paid) && paid > 0 ? Math.floor(paid) : 0 };
   }
 
   serialize() {
@@ -59,21 +81,24 @@ export class StationMap {
     this.objectSlot = new Array(n).fill(null);
     this.edges = new Map();
     this.edgeMask = new Uint8Array(n); // マスごとの、てすりでふさがれた向き（ビット）
-    for (const pl of this.placements.values()) {
-      const part = this.part(pl);
-      if (part.slot === "edge") {
-        this.edges.set(this.edgeKey(pl.floor, pl.x, pl.z, pl.rot), pl);
-        const nx = pl.x + DIRS[pl.rot].dx, nz = pl.z + DIRS[pl.rot].dz;
-        this.edgeMask[this.grid.index(pl.floor, pl.x, pl.z)] |= 1 << pl.rot;
-        if (this.grid.inBounds(nx, nz)) this.edgeMask[this.grid.index(pl.floor, nx, nz)] |= 1 << ((pl.rot + 2) % 4);
-        continue;
-      }
-      const slot = part.slot === "floor" ? this.floorSlot : this.objectSlot;
-      for (const f of this.spanOf(part, pl.floor)) {
-        for (const c of footprintCells(part, pl.x, pl.z, pl.rot)) slot[this.grid.index(f, c.x, c.z)] = pl;
-      }
-    }
+    for (const pl of this.placements.values()) this.occupy(pl);
     this.version++;
+  }
+
+  /** 1つのパーツを検索用の表に書きこむ。 */
+  occupy(pl) {
+    const part = this.part(pl);
+    if (part.slot === "edge") {
+      this.edges.set(this.edgeKey(pl.floor, pl.x, pl.z, pl.rot), pl);
+      const nx = pl.x + DIRS[pl.rot].dx, nz = pl.z + DIRS[pl.rot].dz;
+      this.edgeMask[this.grid.index(pl.floor, pl.x, pl.z)] |= 1 << pl.rot;
+      if (this.grid.inBounds(nx, nz)) this.edgeMask[this.grid.index(pl.floor, nx, nz)] |= 1 << ((pl.rot + 2) % 4);
+      return;
+    }
+    const slot = part.slot === "floor" ? this.floorSlot : this.objectSlot;
+    for (const f of this.spanOf(part, pl.floor)) {
+      for (const c of footprintCells(part, pl.x, pl.z, pl.rot)) slot[this.grid.index(f, c.x, c.z)] = pl;
+    }
   }
 
   edgeKey(f, x, z, dir) { return `${f},${x},${z},${dir}`; }

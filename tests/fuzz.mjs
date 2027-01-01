@@ -1,4 +1,5 @@
-import { catalog, seeded, setup } from "./helpers.mjs";
+import assert from "node:assert/strict";
+import { StationMap, catalog, seeded, setup } from "./helpers.mjs";
 
 /** 営業中の駅をでたらめに編集しながら動かす。 */
 export function fuzz(from, to) {
@@ -20,5 +21,9 @@ export function fuzz(from, to) {
       sim.mapChanged();
       run(1);
     }
+    // 編集でできる駅は、読み直しても1つも欠けない。
+    const copy = new StationMap(map.grid, catalog);
+    copy.loadPlacements(JSON.parse(JSON.stringify(map.serialize())));
+    assert.deepEqual(copy.serialize(), map.serialize(), `seed ${seed}`);
   }
 }
