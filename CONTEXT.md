@@ -1,7 +1,8 @@
-# えきジオラマ 3D 設計書（SPEC）
+# CONTEXT.md — えきジオラマ 3D 確定仕様
 
 日本の駅構内を設計・運営する、小学1年生向けの 3D ジオラマゲーム。
-この文書は **Step 1（最小プロトタイプ）** の仕様と、今後の拡張のための規約をまとめたもの。
+現在の仕様・パーツカタログ・UI 構成をまとめる（旧 `SPEC.md`）。仕様を変えたら必ず更新する。
+開発規約は `CLAUDE.md`、作業の状況は `HANDOVER.md`。
 
 ## 1. コンセプト
 
@@ -17,33 +18,35 @@
 - ビルド不要の ES Modules。`index.html` の `importmap` で CDN（jsDelivr）の Three.js `0.170.0` を固定して読み込む。
 - すべての参照は相対パス（`./...`）。GitHub Pages のサブパス配信でもそのまま動く。
 - 対応ブラウザ：importmap に対応したもの（**iPadOS / Safari 16.4 以降**、最近の Chrome / Edge / Firefox）。
-- `file://` では ES Modules が動かないため、手元では HTTP サーバーを使う（`node tools/serve.mjs`）。
-- セーブは `localStorage`（キー `station-diorama-3d/save`、`version` 付き）。
+- `file://` では ES Modules が動かないため、手元では HTTP サーバーを使う（`npm run serve`）。
+- ゲーム本体に npm の依存はない。Playwright は検証とアイコン生成にだけ使う。
 
 ### モジュール構成
 
 ```
 index.html              importmap と UI の骨組み
+manifest.webmanifest    ホーム画面追加の設定
+icons/                  icon.svg と、そこから作る PNG（apple-touch-icon ほか。npm run icons）
 css/style.css
 data/
   parts_catalog.json    パーツ定義（ビルドメニューの元データ）
   preset_station.json   初期プリセット駅
   advisor_lines.json    師匠の定型セリフ
-assets/models/          将来の .glb 置き場
-js/
+models/                 将来の .glb 置き場
+src/
   main.js               起動と各モジュールの接続
-  config.js             寸法・経済・時間・昇進などの定数
-  core/                 events（イベントバス）/ save / audio
-  world/                grid（座標）/ stationMap（配置データと規則）/ navGraph（A*）
-  sim/                  simulation / trains / elevators / passengers / progress
+  core/                 config / events / save / transfer（データひきつぎ）
+    world/              grid（座標）/ stationMap（配置データと規則）/ navGraph（A*）
+    sim/                simulation / trains / elevators / passengers / progress
+    advisor/            師匠のコメント生成（差し替え可能）
   render/               シーン・モデル・表示の同期・カメラ
-  advisor/              師匠のコメント生成（差し替え可能）
-  ui/                   HUD・メニュー・入力・文言
-tests/                  ロジックの自動テスト（node --test。ファイルごとに並列実行）
-tools/serve.mjs         開発用サーバー
+  ui/                   HUD・メニュー・入力・文言・診断HUD
+  audio/                効果音（Web Audio）
+tests/                  自動テスト（npm test）
+tools/                  serve.mjs（開発用サーバー）/ e2e.mjs（画面検証）/ make-icons.mjs
 ```
 
-**依存の向き：** `world` と `sim` は Three.js と DOM に依存しない。描画側が毎フレーム `sim` の状態を読み取る。
+**依存の向き：** `src/core/` は Three.js と DOM に依存しない。描画側が毎フレーム `sim` の状態を読み取る。
 このため、駅の運営ロジックは Node だけでテストできる。
 
 ## 3. 空間・建築の共通規格（厳守）
@@ -91,8 +94,8 @@ tools/serve.mjs         開発用サーバー
 
 ### GLB への差し替え
 
-1. `assets/models/` に `.glb` を置く。
-2. カタログの `model` に `"./assets/models/xxx.glb"` と書く。
+1. `models/` に `.glb` を置く。
+2. カタログの `model` に `"./models/xxx.glb"` と書く。
 
 動く部品（改札の赤いバー、エレベーターのドアとかご）は仮モデル専用。GLB に差し替えたパーツでは表示しない。
 GLB 側のアニメーション再生は次の Step で対応する。
@@ -154,7 +157,7 @@ GLB 側のアニメーション再生は次の Step で対応する。
 
 ## 7. 師匠（アドバイザー）の差し替え
 
-`js/advisor/advisor.js` の `createAdvisor()` が、次の形のオブジェクトを返す。
+`src/core/advisor/advisor.js` の `createAdvisor()` が、次の形のオブジェクトを返す。
 
 ```js
 { async comment(eventName, context) => string | null }
@@ -162,7 +165,7 @@ GLB 側のアニメーション再生は次の Step で対応する。
 
 - Step 1 は `ScriptedAdvisor`（`data/advisor_lines.json` の定型文）。
 - 将来は同じ形の `GeminiAdvisor` を作って差し替える。応答が遅い・失敗したときは `withFallback()` が定型文に戻す。
-- **注意：** GitHub Pages は静的配信なので、Gemini の API キーをリポジトリやブラウザ側コードに置くと公開されてしまう。サーバーレス関数などの中継を用意し、キーはそちらで管理する。
+- **API キー：** コードやリポジトリには書かない。利用者が入力したキーを `localStorage` に保存し、キーがない・失敗したときは定型セリフを使う（未実装）。
 
 ## 8. UI とカメラ
 
@@ -171,9 +174,25 @@ GLB 側のアニメーション再生は次の Step で対応する。
 - `けす`：タップしたパーツを消して返金する。
 - 階表示：`1F` / `2F` / `ぜんぶ`。`2F` のとき 1F は半透明になる。
 - `おきゃくさんの め`：乗客 1 人の目線（高さ 1.5m）に切り替わる。
-- 音は、スタート画面のタップで `AudioContext` を解錠してから鳴らす。
+- 右上のボタン：`おきゃくさんの め` `もどす` `おと` `さいしょから` `データひきつぎ`。
+- `?debug=1` のときだけ診断HUD（FPS・描画回数・三角形数・音の状態・画面サイズ・Standalone 判定）を出し、`window.game` を公開する。
 
-## 9. 今後の予定
+## 9. 音
+
+- `AudioContext` は「おと あり」でユーザーが操作した処理の中でだけ作る。「おと なし」では作らず、あれば閉じる。
+- `statechange` / `visibilitychange` / `pageshow` で `suspended` / `interrupted` から復帰する。`closed` や再開に失敗したときは、次の操作で作り直す。
+- 消音モード対策は「おと あり」のときだけ：`navigator.audioSession.type = "playback"` と、作成時の無音 WAV 再生。このため、消音スイッチが入っていても音が鳴り、ほかのアプリの音楽が止まることがある。
+
+## 10. セーブとデータひきつぎ
+
+- `localStorage` のキーは `station-diorama-3d/save`（`version` 付き）。中身は `placements` / `progress` / `muted`。
+- 読み込み時は、形のこわれた行・重複・置けないパーツ（最上階をこえる階段、床のない物など）を捨てる。
+- 書き出し文字列は `EKIDIO1:` + UTF-8 の JSON を Base64 にしたもの。コピーできないときは `<textarea>` から手でコピーする。
+- 読み込みは上書き確認のあと保存して再読み込みする。その間の自動保存は止める。
+- iPad / iPhone では Safari とホーム画面アプリの保存領域が別なので、移すときはデータひきつぎを使う。
+
+
+## 11. 今後の予定
 
 | Step | 内容 |
 |---|---|
