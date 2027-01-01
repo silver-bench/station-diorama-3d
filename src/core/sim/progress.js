@@ -15,9 +15,11 @@ export class Progress {
     this.day = 1;
     this.trains = 0;
     this.stats = emptyStats();
+    this.testMode = false;
   }
 
   load(d) {
+    this.testMode = false;
     const num = (v, def) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : def);
     this.coins = num(d.coins, this.config.economy.startCoins);
     this.smiles = num(d.smiles, 0);
@@ -29,7 +31,9 @@ export class Progress {
   }
 
   serialize() {
-    const { coins, smiles, day, trains, stats } = this;
+    const { smiles, day, trains, stats } = this;
+    // 検証モードの 99999 は保存せず、本当の持ち数を残す。
+    const coins = this.testMode ? this.realCoins : this.coins;
     return { coins, smiles, day, trains, stats, rank: this.rankName };
   }
 
@@ -40,14 +44,27 @@ export class Progress {
   /** お客さんから受け取ったコイン。レポートに集計する。 */
   earn(n) {
     if (!n) return;
-    this.coins += n;
+    if (this.testMode) this.realCoins += n;
+    else this.coins += n;
     this.stats.coins += n;
     this.bus.emit("progress");
   }
 
   /** 購入（負）と返金（正）。レポートには含めない。 */
   adjustCoins(n) {
-    this.coins += n;
+    if (!this.testMode) this.coins += n;
+    else if (n > 0) this.realCoins += n;
+    this.bus.emit("progress");
+  }
+
+  /** ?debug=1 の検証モード。コインは 99999 のまま減らない。OFF で元の持ち数に戻る。 */
+  setTestMode(on) {
+    if (on === this.testMode) return;
+    if (on) {
+      this.realCoins = this.coins;
+      this.coins = this.config.economy.testCoins;
+    } else this.coins = this.realCoins;
+    this.testMode = on;
     this.bus.emit("progress");
   }
 

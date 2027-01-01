@@ -10,6 +10,11 @@ export function fuzz(from, to) {
     for (let i = 0; i < 150; i++) {
       if (rnd() < 0.55) {
         const part = catalog.parts[pick(catalog.parts.length)];
+        if (part.behavior === "rail" && rnd() < 0.5) {
+          const x = pick(27) - 3, z = pick(16);
+          for (const s of map.plan(part.id, 0, x, z, 0).segments) map.add(part.id, 0, s.x, s.z, 0, 0, s.len);
+          sim.mapChanged();
+        }
         const f = map.normalizeFloor(part, pick(2));
         const rot = part.rotations[pick(part.rotations.length)];
         map.add(part.id, f, pick(24), pick(16), rot, 0);

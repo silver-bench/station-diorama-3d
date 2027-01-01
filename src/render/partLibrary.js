@@ -34,8 +34,21 @@ export class PartLibrary {
     }));
   }
 
-  pieces(id) { return this.base.get(id); }
-  model(id) { return toGroup(this.full.get(id)); }
+  pieces(part) { return this.lookup(this.base, part, false); }
+  model(part) { return toGroup(this.lookup(this.full, part, true)); }
+
+  /** 短くした線路などは、使うときに作る。 */
+  lookup(map, part, full) {
+    if (!part.variant) return map.get(part.id);
+    const key = `${part.id}@${part.variant}`;
+    if (!map.has(key)) {
+      const scale = part.variant / this.catalog.get(part.id).size[0];
+      map.set(key, this.fromGlb.has(part.id)
+        ? map.get(part.id).map(({ geometry, material }) => ({ geometry: geometry.clone().scale(scale, 1, 1), material }))
+        : buildProcedural(part, { ...this.ctx, full }));
+    }
+    return map.get(key);
+  }
 
   /** ビルドメニュー用のアイコンを、ゲームと同じレンダラーで描く。 */
   makeIcons(renderer, size = 176) {
@@ -51,7 +64,7 @@ export class PartLibrary {
     renderer.setSize(size, size, false);
     renderer.setClearColor(0x000000, 0);
     for (const part of this.catalog.parts) {
-      const m = this.model(part.id);
+      const m = this.model(part);
       scene.add(m);
       const ball = new THREE.Box3().setFromObject(m).getBoundingSphere(new THREE.Sphere());
       const d = (ball.radius / Math.sin(THREE.MathUtils.degToRad(14))) * 0.92;

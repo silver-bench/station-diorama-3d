@@ -44,14 +44,16 @@ const PARTS = {
     b.panelTop(tactileMat(), 1, 0.3, 0, 0.206, 0.17);
   },
 
-  rail_straight(b) {
-    b.box(mat(C.ballast), 4, 0.14, 1);
-    for (let i = 0; i < 24; i++) {
+  rail_straight(b, { size }) {
+    const len = size[0];
+    b.box(mat(C.ballast), len, 0.14, 1);
+    for (let i = 0; i < len * 6; i++) {
       const r = (n) => ((Math.sin(i * 12.9 + n * 78.2) * 43758.5) % 1 + 1) % 1;
-      b.box(mat(i % 2 ? "#968a7d" : "#bcb1a3"), 0.1 + r(1) * 0.08, 0.05, 0.1 + r(2) * 0.06, (r(3) - 0.5) * 3.8, 0.13, (r(4) - 0.5) * 0.85);
+      b.box(mat(i % 2 ? "#968a7d" : "#bcb1a3"), 0.1 + r(1) * 0.08, 0.05, 0.1 + r(2) * 0.06, (r(3) - 0.5) * (len - 0.2), 0.13, (r(4) - 0.5) * 0.85);
     }
-    for (let i = 0; i < 6; i++) b.box(mat(C.sleeper), 0.24, 0.08, 0.92, -1.667 + i * 0.6667, 0.14);
-    for (const z of [-0.3, 0.3]) b.box(mat("#d5dde3"), 4, 0.1, 0.07, 0, 0.22, z);
+    const n = Math.round(len * 1.5);
+    for (let i = 0; i < n; i++) b.box(mat(C.sleeper), 0.24, 0.08, 0.92, -len / 2 + (i + 0.5) * (len / n), 0.14);
+    for (const z of [-0.3, 0.3]) b.box(mat("#d5dde3"), len, 0.1, 0.07, 0, 0.22, z);
   },
 
   fence_rail(b) {

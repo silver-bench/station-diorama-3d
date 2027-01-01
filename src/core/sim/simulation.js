@@ -40,6 +40,12 @@ export class Simulation {
     this.mapChanged();
   }
 
+  /** 消せない理由。消せるなら null。電車が走っている行の線路だけは守る。 */
+  eraseBlocker(pl) {
+    if (this.map.part(pl).behavior === "rail" && this.trains.trains.some((t) => t.f === pl.floor && t.z === pl.z && t.phase !== "away")) return "trainHere";
+    return this.map.removeBlocker(pl);
+  }
+
   /** いまの駅でつながっていないところ。師匠の助言に使う。 */
   problems() {
     const out = [];

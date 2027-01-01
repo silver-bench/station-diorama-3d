@@ -69,8 +69,29 @@ i { font-style: normal; }
 .part.poor img { opacity: .45; }
 #rotateBtn { flex: none; width: 92px; border-radius: 20px; background: var(--orange); color: #3a1d00; box-shadow: var(--shadow); font-size: 16px; }
 #rotateBtn i { display: block; font-size: 40px; line-height: 1; }
-#toast { background: rgba(36, 50, 60, .93); color: #fff; padding: 11px 20px; border-radius: 24px; font-size: 18px; opacity: 0; transform: translateY(8px); transition: .2s; text-align: center; max-width: 92vw; }
-#toast.on { opacity: 1; transform: none; }
+#toast { position: absolute; z-index: 2; left: 50%; top: max(var(--pad), env(safe-area-inset-top)); width: max-content; max-width: 92vw; background: rgba(36, 50, 60, .93); color: #fff; padding: 11px 20px; border-radius: 24px; font-size: 18px; text-align: center; opacity: 0; transform: translate(-50%, -8px); transition: opacity .2s, transform .2s; }
+#toast.on { opacity: 1; transform: translate(-50%, 0); }
+#toast.good { background: var(--green); }
+#toast.bad { background: var(--red); }
+
+#draft { pointer-events: auto; display: grid; gap: 7px; justify-items: center; padding: 10px 12px; border-radius: 22px; background: rgba(255, 255, 255, .95); border: 4px dashed var(--green); box-shadow: var(--shadow); max-width: calc(100vw - 16px); }
+#draft.bad { border-color: var(--red); }
+#draftHead { display: flex; gap: 10px; align-items: center; font-size: 17px; }
+#draftHead b { background: var(--yellow); border-radius: 10px; padding: 3px 12px; white-space: nowrap; }
+#draftMsg { font-size: 15px; color: var(--green); text-align: center; }
+#draft.bad #draftMsg { color: var(--red); }
+#draftPad { display: flex; gap: 14px; }
+#arrows { display: grid; grid-template-columns: repeat(3, 62px); grid-auto-rows: 58px; gap: 6px; grid-template-areas: ". up ." "left down right"; }
+#arrows button { border-radius: 14px; background: #e3eef5; box-shadow: 0 4px 0 #b9ccd8; font-size: 12px; padding: 0; line-height: 1.1; }
+#arrows i { display: block; font-size: 26px; }
+#arrows [data-move="up"] { grid-area: up; } #arrows [data-move="left"] { grid-area: left; } #arrows [data-move="down"] { grid-area: down; } #arrows [data-move="right"] { grid-area: right; }
+#draftActions { display: grid; gap: 6px; width: 158px; }
+#draftActions button { border-radius: 16px; font-size: 18px; white-space: nowrap; min-height: 36px; }
+#draftRotate { background: var(--orange); color: #3a1d00; }
+#draftOk { background: var(--green); color: #fff !important; box-shadow: 0 4px 0 #0b5a34; }
+#draft.bad #draftOk { background: #b9c6ce; box-shadow: 0 4px 0 #93a2ab; }
+#draftCancel { background: #e6edf1; }
+#draftRotate:disabled { opacity: .35; }
 
 #eyeBack { white-space: nowrap; position: fixed; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); min-height: 68px; padding: 0 34px; border-radius: 34px; background: var(--orange); color: #3a1d00; font-size: 23px; box-shadow: var(--shadow); }
 
@@ -101,7 +122,10 @@ i { font-style: normal; }
   -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 #card .copy { margin-bottom: 18px; background: var(--green-soft); }
 
-#debugHud { position: fixed; z-index: 4; left: max(8px, env(safe-area-inset-left)); top: 46%; margin: 0; padding: 6px 8px; border-radius: 8px; background: rgba(0, 0, 0, .72); color: #7dff9b; font: 11px/1.35 monospace; pointer-events: none; }
+#debugHud { position: fixed; z-index: 4; left: max(8px, env(safe-area-inset-left)); top: 46%; padding: 6px 8px; border-radius: 8px; background: rgba(0, 0, 0, .72); color: #7dff9b; font: 11px/1.35 monospace; pointer-events: none; }
+#debugHud pre { margin: 0 0 5px; font: inherit; }
+#testBtn { pointer-events: auto; display: block; min-height: 32px; padding: 3px 7px; border-radius: 7px; background: #fff; color: var(--ink); font-size: 11px; }
+#testBtn[aria-pressed="true"] { background: var(--yellow); }
 
 @media (max-width: 700px) {
   :root { --pad: 8px; }
@@ -117,6 +141,12 @@ i { font-style: normal; }
   #modes i { font-size: 24px; } #modes b { font-size: 19px; } #modes small { font-size: 10px; }
   .part { width: 92px; } .part img { width: 54px; height: 54px; }
   #rotateBtn { width: 74px; font-size: 13px; }
+  #toast { font-size: 16px; }
+  #arrows { grid-template-columns: repeat(3, 56px); grid-auto-rows: 52px; }
+  #draftPad { gap: 10px; }
+  #draftActions { width: 142px; }
+  #draftActions button { font-size: 16px; }
+  #debugHud { top: 38%; }
 }
 @media (max-height: 640px) {
   .part img { width: 48px; height: 48px; }

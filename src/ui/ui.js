@@ -23,6 +23,10 @@ export class UI {
       $("floors").append(b);
     }
     $("rotateBtn").onclick = () => handlers.rotate();
+    for (const b of document.querySelectorAll("#arrows button")) b.onclick = () => handlers.move(b.dataset.move);
+    $("draftRotate").onclick = () => handlers.rotate();
+    $("draftOk").onclick = () => handlers.confirm();
+    $("draftCancel").onclick = () => handlers.cancel();
     $("eyeBtn").onclick = () => handlers.eye();
     $("eyeBack").onclick = () => handlers.eyeBack();
     $("homeBtn").onclick = () => handlers.home();
@@ -49,8 +53,20 @@ export class UI {
   // ---- 表示の更新 ----
 
   setMode(mode) {
+    this.mode = mode;
     for (const b of document.querySelectorAll("#modes button")) b.setAttribute("aria-pressed", b.dataset.mode === mode);
     $("build").hidden = mode !== "place";
+  }
+
+  /** 仮置き中は、パーツ一覧の代わりに調整パネルを出す。state が null なら閉じる。 */
+  setDraft(state) {
+    $("draft").hidden = !state;
+    $("build").hidden = !!state || this.mode !== "place";
+    if (!state) return;
+    $("draft").classList.toggle("bad", !state.ok);
+    $("draftName").textContent = state.name;
+    $("draftMsg").textContent = state.message;
+    $("draftRotate").disabled = !state.canRotate;
   }
 
   setView(view) { for (const b of $("floors").children) b.setAttribute("aria-pressed", b.dataset.view === String(view)); }
@@ -92,11 +108,27 @@ export class UI {
     this.sayTimer = setTimeout(() => $("master").classList.add("quiet"), 9000);
   }
 
-  toast(text) {
-    $("toast").textContent = text;
-    $("toast").classList.add("on");
+  /** 画面の上の短いお知らせ。kind は "good"（置けた）か "bad"（置けない）。 */
+  toast(text, kind = "") {
+    const t = $("toast");
+    t.textContent = text;
+    t.className = `on ${kind}`;
+    this.placeToast();
     clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => $("toast").classList.remove("on"), 1900);
+    this.toastTimer = setTimeout(() => t.classList.remove("on"), 1900);
+  }
+
+  /** 左右の板と横で重なる（せまい画面）ときは、その下に出す。 */
+  placeToast() {
+    const t = $("toast");
+    t.style.top = "";
+    const left = (innerWidth - t.offsetWidth) / 2, right = left + t.offsetWidth;
+    let top = parseFloat(getComputedStyle(t).top);
+    for (const e of [$("status"), $("master"), ...$("right").querySelectorAll("button")]) {
+      const r = e.getBoundingClientRect();
+      if (r.width && r.left < right && left < r.right) top = Math.max(top, r.bottom + 10);
+    }
+    t.style.top = `${top}px`;
   }
 
   // ---- スタート画面 ----

@@ -13,7 +13,7 @@ export const CONFIG = {
   floors: FLOORS,
   map: { width: 24, depth: 16 },
 
-  economy: { startCoins: 300, refundRate: 1 },
+  economy: { startCoins: 300, refundRate: 1, testCoins: 99999 },
 
   ranks: [
     { min: 0, name: "みならい えきちょう" },

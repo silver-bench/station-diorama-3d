@@ -14,7 +14,7 @@ export class StationMap {
     this.rebuild();
   }
 
-  part(pl) { return this.catalog.get(pl.part); }
+  part(pl) { return this.catalog.sized(pl.part, pl.len); }
 
   // ---- 読み書き ----
 
@@ -44,9 +44,9 @@ export class StationMap {
       .sort((a, b) => a.layer - b.layer || a.order - b.order);
     const kept = [];
     for (const r of found) {
-      const res = this.check(r.part, r.floor, r.x, r.z, r.rot);
+      const res = this.check(r.part, r.floor, r.x, r.z, r.rot, r.len);
       if (!res.ok || res.replaces.length) continue;
-      const pl = this.insert(r.part, r.floor, r.x, r.z, r.rot, r.paid);
+      const pl = this.insert(r.part, r.floor, r.x, r.z, r.rot, r.paid, r.len);
       this.occupy(pl);
       kept.push({ order: r.order, pl });
     }
@@ -57,18 +57,21 @@ export class StationMap {
   /** 1行の形を調べる。読めなければ null。 */
   parseRow(row) {
     if (!Array.isArray(row)) return null;
-    const [part, floor, x, z, rot, paid] = row;
+    const [part, floor, x, z, rot, paid, len] = row;
     if (!this.catalog.get(part) || ![floor, x, z].every(Number.isInteger) || ![0, 1, 2, 3].includes(rot)) return null;
     if (!this.grid.hasFloor(floor)) return null;
-    return { part, floor, x, z, rot, paid: Number.isFinite(paid) && paid > 0 ? Math.floor(paid) : 0 };
+    // 長さ（7番目）は、短く置いた線路にだけ付く。
+    const def = this.catalog.get(part);
+    if (len !== undefined && !(def.behavior === "rail" && Number.isInteger(len) && len >= 1 && len < def.size[0])) return null;
+    return { part, floor, x, z, rot, len, paid: Number.isFinite(paid) && paid > 0 ? Math.floor(paid) : 0 };
   }
 
   serialize() {
-    return [...this.placements.values()].map((p) => [p.part, p.floor, p.x, p.z, p.rot, p.paid]);
+    return [...this.placements.values()].map((p) => [p.part, p.floor, p.x, p.z, p.rot, p.paid, ...(p.len ? [p.len] : [])]);
   }
 
-  insert(part, floor, x, z, rot, paid) {
-    const pl = { id: this.nextId++, part, floor, x, z, rot, paid };
+  insert(part, floor, x, z, rot, paid, len) {
+    const pl = { id: this.nextId++, part, floor, x, z, rot, paid, ...(len ? { len } : {}) };
     this.placements.set(pl.id, pl);
     return pl;
   }
@@ -142,8 +145,8 @@ export class StationMap {
   // ---- 配置と削除 ----
 
   /** 置けるか調べる。{ ok, reason, replaces } を返す。 */
-  check(partId, floor, x, z, rot) {
-    const part = this.catalog.get(partId);
+  check(partId, floor, x, z, rot, len) {
+    const part = this.catalog.sized(partId, len);
     const no = (reason) => ({ ok: false, reason, replaces: [] });
     if (part.floors && !part.floors.includes(floor)) return no("wrongFloor");
     const cells = footprintCells(part, x, z, rot);
@@ -179,11 +182,46 @@ export class StationMap {
     return { ok: true, reason: null, replaces: [...replaces] };
   }
 
-  add(partId, floor, x, z, rot, paid) {
-    const res = this.check(partId, floor, x, z, rot);
+  /**
+   * 実際の置き方を決める。{ ok, reason, replaces, cells, segments } を返す。
+   * cells はこれから新しく使うマス、segments は add() する区切り（線路以外は1つ）。
+   * 線路は、マップの外と、もう線路があるマスをとばして、空いているマスにだけ置く。
+   */
+  plan(partId, floor, x, z, rot) {
+    const part = this.catalog.get(partId);
+    const all = footprintCells(part, x, z, rot);
+    if (part.behavior !== "rail") {
+      const res = this.check(partId, floor, x, z, rot);
+      return { ...res, cells: all, segments: res.ok ? [{ x, z }] : [] };
+    }
+    const no = (reason) => ({ ok: false, reason, replaces: [], cells: all, segments: [] });
+    if ((part.floors && !part.floors.includes(floor)) || !this.grid.hasFloor(floor)) return no("wrongFloor");
+    const inside = all.filter((c) => this.grid.inBounds(c.x, c.z));
+    if (!inside.length) return no("outside");
+    const cells = [];
+    for (const c of inside) {
+      if (this.isOpening(floor, c.x, c.z)) return no("opening");
+      const base = this.floorAt(floor, c.x, c.z);
+      if (!base) cells.push(c);
+      else if (this.part(base).behavior !== "rail") return no("floorInWay");
+    }
+    if (!cells.length) return no("railFull");
+    // 線路は rot 0 だけなので、x が続くところを 1 区切りにする。
+    const segments = [];
+    for (const c of cells) {
+      const last = segments.at(-1);
+      if (last && last.x + last.len === c.x) last.len++;
+      else segments.push({ x: c.x, z: c.z, len: 1 });
+    }
+    return { ok: true, reason: null, replaces: [], cells, segments };
+  }
+
+  add(partId, floor, x, z, rot, paid, len) {
+    const res = this.check(partId, floor, x, z, rot, len);
     if (!res.ok) return null;
     for (const old of res.replaces) this.placements.delete(old.id);
-    const pl = this.insert(partId, floor, x, z, rot, paid);
+    const full = this.catalog.get(partId).size[0];
+    const pl = this.insert(partId, floor, x, z, rot, paid, len === full ? undefined : len);
     this.rebuild();
     return pl;
   }

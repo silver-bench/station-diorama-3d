@@ -1,4 +1,5 @@
 import { createAdvisor } from "./core/advisor/advisor.js";
+import { Builder } from "./core/build.js";
 import { CONFIG } from "./core/config.js";
 import { AudioPlayer } from "./audio/audio.js";
 import { EventBus } from "./core/events.js";
@@ -58,6 +59,7 @@ class Game {
     this.audio.setMuted(!!saved?.muted);
 
     this.sim = new Simulation({ map: this.map, progress: this.progress, bus: this.bus, config: CONFIG });
+    this.builder = new Builder({ map: this.map, progress: this.progress });
     const canvas = document.getElementById("view");
     const { renderer, scene } = createWorld(canvas, this.grid);
     this.renderer = renderer;
@@ -75,6 +77,9 @@ class Game {
       view: (v) => { this.audio.play("tap"); this.setView(v); },
       part: (id) => this.selectPart(id),
       rotate: () => this.rotate(),
+      move: (dir) => this.moveDraft(dir),
+      confirm: () => this.confirmDraft(),
+      cancel: () => { this.audio.play("tap"); this.cancelDraft(); },
       eye: () => this.enterEye(),
       eyeBack: () => this.leaveEye(),
       home: () => this.rig.home(),
@@ -86,10 +91,13 @@ class Game {
     new PointerInput(canvas, this.rig.camera, {
       hover: (ray) => this.hover(ray),
       tap: (ray) => this.tap(ray),
-      leave: () => this.preview.hide(),
+      leave: () => { if (!this.builder.draft) this.preview.hide(); },
     });
     window.addEventListener("keydown", (e) => {
-      if ((e.key === "r" || e.key === "R") && !e.target.closest?.("textarea")) this.rotate();
+      if (e.target.closest?.("textarea") || this.ui.modalOpen) return;
+      if (e.key === "r" || e.key === "R") this.rotate();
+      else if (e.key === "Escape") this.cancelDraft();
+      else if (e.key === "Enter" && this.builder.draft && !e.target.closest?.("button")) this.confirmDraft();
     });
 
     this.bindEvents();
@@ -121,7 +129,7 @@ class Game {
 
   bindEvents() {
     const { bus, audio, view } = this;
-    bus.on("progress", () => { this.ui.setProgress(this.progress); this.requestSave(); });
+    bus.on("progress", () => { this.ui.setProgress(this.progress); this.requestSave(); if (this.builder.draft) this.showDraft(); });
     bus.on("train:arriving", () => { audio.play("bell"); if (Math.random() < 0.4) this.say("arrive"); });
     bus.on("train:stopped", () => audio.play("door"));
     bus.on("gate:pass", ({ p, coins }) => { audio.play("gate"); view.popup(`+${coins}🪙`, p.pos); });
@@ -167,15 +175,15 @@ class Game {
   setMode(mode) {
     this.mode = mode;
     this.rig.setMode(mode);
-    this.preview.hide();
     this.ui.setMode(mode);
+    this.cancelDraft();
     this.updateGrid();
   }
 
   setView(view) {
     this.viewMode = view;
     this.view.setView(view);
-    this.preview.hide();
+    this.cancelDraft();
     this.ui.setView(view);
     this.updateGrid();
   }
@@ -188,18 +196,78 @@ class Game {
   selectPart(id, silent = false) {
     this.partId = id;
     if (!this.catalog.get(id).rotations.includes(this.rot)) this.rot = this.catalog.get(id).rotations[0];
-    this.preview.hide();
+    this.cancelDraft();
     this.ui.setPart(id);
     if (!silent) this.audio.play("tap");
   }
 
   rotate() {
     if (this.mode !== "place") return;
+    const draft = this.builder.draft;
     const { rotations } = this.catalog.get(this.partId);
     if (rotations.length < 2) return this.ui.toast("これは まわせないよ");
+    if (draft) {
+      this.builder.rotate();
+      this.rot = draft.rot;
+      this.audio.play("tap");
+      return this.showDraft();
+    }
     this.rot = rotations[(rotations.indexOf(this.rot) + 1) % rotations.length];
     this.audio.play("tap");
     if (this.target) this.showPreview(this.recenter(this.target));
+  }
+
+  // ---- 仮置き ----
+
+  /** 矢印は、画面で見た向きに合わせて 1 マス動かす。 */
+  moveDraft(dir) {
+    if (!this.builder.draft) return;
+    const f = this.rig.camera.getWorldDirection(this.forward ??= this.rig.camera.position.clone());
+    const up = Math.abs(f.x) > Math.abs(f.z) ? [Math.sign(f.x), 0] : [0, Math.sign(f.z) || -1];
+    const right = [-up[1], up[0]];
+    const [dx, dz] = { up, right, down: [-up[0], -up[1]], left: [-right[0], -right[1]] }[dir];
+    this.builder.move(dx, dz);
+    this.audio.play("tap");
+    this.showDraft();
+  }
+
+  showDraft() {
+    const s = this.builder.status();
+    const part = this.builder.part();
+    this.preview.show(part, s, s);
+    this.ui.setDraft({
+      name: part.name,
+      ok: s.ok,
+      canRotate: part.rotations.length > 1,
+      message: s.ok ? `ここに おけるよ（${s.cost ? `🪙${s.cost}` : "ただ"}）` : this.reasonText(s.reason),
+    });
+    return s;
+  }
+
+  confirmDraft() {
+    if (!this.builder.draft) return;
+    const part = this.builder.part();
+    const res = this.builder.confirm((old) => this.refundOf(old));
+    if (!res.ok) {
+      this.showDraft();
+      return this.refuse(res.reason);
+    }
+    this.ui.setDraft(null);
+    this.preview.hide();
+    this.target = null;
+    this.audio.play("place");
+    this.mapChanged();
+    this.view.pop(res.placed);
+    this.ui.toast(`✅ ${part.name}を おいたよ！`, "good");
+    if (res.placed.some((pl) => !this.sim.isUsable(pl))) this.say(part.link ? `${part.link}_unlinked` : "front_blocked", {}, true);
+    else if (++this.placedCount % 6 === 1) this.say("placed");
+  }
+
+  cancelDraft() {
+    this.builder.cancel();
+    this.target = null;
+    this.preview.hide();
+    this.ui.setDraft(null);
   }
 
   /** 光線の先の、置く場所。「ぜんぶ」表示では、上の階の床があればそちらを優先する。 */
@@ -227,20 +295,16 @@ class Game {
     };
   }
 
-  checkPlace(t) {
-    const res = this.map.check(this.partId, t.floor, t.x, t.z, t.rot);
-    if (res.ok && this.catalog.get(this.partId).cost > this.progress.coins) return { ok: false, reason: "noCoins", replaces: [] };
-    return res;
-  }
-
   showPreview(t) {
     this.target = t;
-    this.preview.show(this.catalog.get(this.partId), t, this.checkPlace(t).ok, t.level);
+    const res = this.builder.evaluate(this.partId, t.floor, t.x, t.z, t.rot);
+    this.preview.show(this.catalog.get(this.partId), t, { ...res, level: t.level });
   }
 
   hover(ray) {
     if (!this.running || this.mode === "look" || this.rig.subject) return;
     if (this.mode === "place") {
+      if (this.builder.draft) return; // 仮置き中は、タップしたときだけ動かす
       const t = this.locate(ray);
       if (t) this.showPreview(t);
     } else {
@@ -253,37 +317,34 @@ class Game {
     if (!this.running || this.rig.subject) return;
     if (this.mode === "place") {
       const t = this.locate(ray);
-      if (t) this.place(t);
+      if (t) this.startDraft(t);
     } else if (this.mode === "erase") {
       const pl = this.view.pick(ray);
       if (pl) this.erase(pl);
     }
   }
 
-  refuse(reason) {
-    this.audio.play("no");
-    this.ui.toast(REASONS[reason] ?? "ここには おけないよ");
+  /** タップしたマスに仮置きする。仮置き中なら、そこへ移す。 */
+  startDraft(t) {
+    const { grid } = this;
+    this.builder.start(this.partId, { cx: t.wx + grid.width / 2, cz: t.wz + grid.depth / 2, level: t.level, floor: t.floor }, this.rot);
+    const res = this.showDraft();
+    if (res.ok) this.audio.play("tap");
+    else this.refuse(res.reason);
   }
 
-  place(t) {
-    const res = this.checkPlace(t);
-    if (!res.ok) return this.refuse(res.reason);
-    const part = this.catalog.get(this.partId);
-    const refund = res.replaces.reduce((sum, old) => sum + this.refundOf(old), 0);
-    const pl = this.map.add(part.id, t.floor, t.x, t.z, t.rot, part.cost);
-    this.progress.adjustCoins(refund - part.cost);
-    this.audio.play("place");
-    this.mapChanged();
-    this.showPreview(t);
-    if (!this.sim.isUsable(pl)) this.say(part.link ? `${part.link}_unlinked` : "front_blocked", {}, true);
-    else if (++this.placedCount % 6 === 1) this.say("placed");
+  reasonText(reason) { return `❌ ${REASONS[reason] ?? "ここには おけないよ"}`; }
+
+  refuse(reason) {
+    this.audio.play("no");
+    this.ui.toast(this.reasonText(reason), "bad");
   }
 
   refundOf(pl) { return Math.floor(pl.paid * CONFIG.economy.refundRate); }
 
   erase(pl) {
     const part = this.map.part(pl);
-    const reason = part.behavior === "rail" && this.sim.trains.busy ? "trainHere" : this.map.removeBlocker(pl);
+    const reason = this.sim.eraseBlocker(pl);
     if (reason) return this.refuse(reason);
     const refund = this.refundOf(pl);
     this.map.remove(pl.id);
@@ -334,6 +395,11 @@ class Game {
 
   // ---- 保存など ----
 
+  setTestMode(on) {
+    this.progress.setTestMode(on);
+    this.hud?.setTestMode(on);
+  }
+
   toggleMute() {
     this.audio.setMuted(!this.audio.muted);
     this.audio.unlock(); // ボタンの処理の中なので、ここで作れる
@@ -345,7 +411,9 @@ class Game {
   async reset() {
     if (!(await this.ui.confirmReset())) return;
     this.map.loadPreset(this.preset);
+    const testMode = this.progress.testMode;
     this.progress.reset();
+    this.progress.setTestMode(testMode);
     this.hints = {};
     this.sim.restart();
     this.view.rebuild();
@@ -411,6 +479,7 @@ class Game {
       if (this.eyeCandidates().length) this.enterEye(); else this.leaveEye();
     }
     this.view.update(dt, t / 1000);
+    this.preview.update(t / 1000);
     this.rig.update(dt);
     this.hud?.begin();
     this.renderer.render(this.scene, this.rig.camera);
@@ -434,7 +503,7 @@ try {
   const game = new Game({ catalogJson, preset, lines });
   await game.init();
   if (new URLSearchParams(location.search).get("debug") === "1") {
-    game.hud = new DebugHud(game.renderer, game.audio);
+    game.hud = new DebugHud(game.renderer, game.audio, (on) => game.setTestMode(on));
     window.game = game;
   }
 } catch (e) {

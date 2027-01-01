@@ -61,12 +61,13 @@ async function measure(page, seconds = 5) {
 
 /** 画面の外にはみ出した、または重なったボタン。 */
 const layoutProblems = (page) => page.evaluate(() => {
-  const boxes = [...document.querySelectorAll("#hud button, #status, #eyeBack")]
-    .filter((e) => e.offsetParent !== null && !e.closest("#cards"))
-    .map((e) => ({ name: e.id || e.dataset.mode || e.dataset.view || e.className, r: e.getBoundingClientRect() }));
+  const boxes = [...document.querySelectorAll("#hud button, #status, #master, #eyeBack, #draft, #toast.on, #testBtn")]
+    .filter((e) => e.getClientRects().length && !e.closest("#cards"))
+    .map((e) => ({ e, name: e.id || e.dataset.mode || e.dataset.view || e.dataset.move || e.className, r: e.getBoundingClientRect() }));
   const out = boxes.filter(({ r }) => r.left < 0 || r.top < 0 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1).map((b) => `はみ出し ${b.name}`);
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
+      if (boxes[i].e.contains(boxes[j].e) || boxes[j].e.contains(boxes[i].e)) continue;
       const a = boxes[i].r, b = boxes[j].r;
       if (a.left < b.right - 2 && b.left < a.right - 2 && a.top < b.bottom - 2 && b.top < a.bottom - 2) out.push(`重なり ${boxes[i].name} × ${boxes[j].name}`);
     }
@@ -76,6 +77,134 @@ const layoutProblems = (page) => page.evaluate(() => {
   }
   return out;
 });
+
+/** マス (x, z) の中心が画面のどこに見えるか。ほかの部品に隠れていたら null。 */
+const screenOf = (page, x, z, f = 0) => page.evaluate(([x, z, f]) => {
+  const { grid, rig } = window.game;
+  const v = rig.controls.target.clone().set(grid.worldX(x), grid.floorY(f), grid.worldZ(z)).project(rig.camera);
+  const p = { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight };
+  return document.elementFromPoint(p.x, p.y)?.id === "view" ? p : null;
+}, [x, z, f]);
+
+/** カメラを平行移動して、そのマスを画面の中ほどに出す（せまい画面では端が外にあるため）。 */
+async function tapCell(page, options, x, z) {
+  await page.evaluate(([x, z]) => {
+    const { grid, rig } = window.game;
+    const offset = rig.camera.position.clone().sub(rig.controls.target);
+    rig.controls.target.set(grid.worldX(x), 0, grid.worldZ(z) + 3); // 少し手前を見ると、マスは画面の中央より上に出る
+    rig.camera.position.copy(rig.controls.target).add(offset);
+    rig.controls.update();
+  }, [x, z]);
+  await page.waitForTimeout(250);
+  const p = await screenOf(page, x, z);
+  if (!p) throw new Error(`${options.name}: マス (${x},${z}) が画面に出ていません`);
+  if (options.hasTouch) await page.touchscreen.tap(p.x, p.y);
+  else await page.mouse.click(p.x, p.y);
+  await page.waitForTimeout(150);
+}
+
+const stateOf = (page) => page.evaluate(() => {
+  const g = window.game, s = g.builder.status();
+  return {
+    coins: g.progress.coins,
+    count: g.map.placements.size,
+    draft: s && { ok: s.ok, reason: s.reason, x: s.x, z: s.z, rot: s.rot, cells: s.cells.length },
+    panel: !document.getElementById("draft").hidden,
+    cards: !document.getElementById("build").hidden,
+    message: document.getElementById("draftMsg").textContent,
+    toast: document.querySelector("#toast.on")?.textContent ?? "",
+    busy: g.sim.trains.busy,
+  };
+});
+
+/** 仮置き → 調整 → 確定 を実際のタップで通す。 */
+async function draftFlow(page, options, result) {
+  const { name } = options;
+  const part = (label) => press(page, options, `#cards .part:has-text("${label}")`);
+  const button = (id) => press(page, options, id);
+  await press(page, options, '#modes [data-mode="place"]');
+
+  // コインを正確に比べる間は、乗客の支払いが入らないように時間を止める
+  const running = (on) => page.evaluate((on) => { window.game.dayEnding = !on; }, on);
+  await running(false);
+
+  // 仮置きのスクショは、プレイヤーが見るとおり診断HUDを隠して撮る
+  const hud = (on) => page.evaluate((on) => { document.getElementById("debugHud").style.visibility = on ? "" : "hidden"; }, on);
+  await hud(false);
+
+  // 線路：左はしにはみ出す場所をタップする
+  await part("せんろ");
+  const start = await stateOf(page);
+  await tapCell(page, options, 0, 12);
+  let s = await stateOf(page);
+  check(`${name}: タップは仮置き（コインも駅も変わらない）`, s.panel && !s.cards && s.coins === start.coins && s.count === start.count, JSON.stringify(s));
+  check(`${name}: はみ出す線路は中のマスだけ光る`, s.draft.ok && s.draft.x < 0 && s.draft.cells < 4, JSON.stringify(s.draft));
+  await page.waitForTimeout(400);
+  await shot(page, `${name}-8-draft`);
+  result.layout.push(...(await layoutProblems(page)));
+
+  const from = s.draft;
+  await button('#arrows [data-move="up"]');
+  await button('#arrows [data-move="right"]');
+  s = await stateOf(page);
+  check(`${name}: 矢印で1マスずつ動く`, s.draft.z === from.z - 1 && s.draft.x === from.x + 1, JSON.stringify([from, s.draft]));
+  await button('#arrows [data-move="down"]');
+  await button('#arrows [data-move="left"]');
+  check(`${name}: 線路は回せない`, await page.isDisabled("#draftRotate"));
+
+  await button("#draftOk");
+  await page.waitForTimeout(220);
+  await shot(page, `${name}-9-placed`);
+  s = await stateOf(page);
+  check(`${name}: 確定でトーストが出て置かれる`, s.toast.includes("おいたよ") && !s.panel && s.cards && s.count === start.count + 1 && s.coins < start.coins, JSON.stringify(s));
+  result.layout.push(...(await layoutProblems(page)));
+
+  await tapCell(page, options, 0, 12);
+  s = await stateOf(page);
+  check(`${name}: 置けないときは理由が出る`, !s.draft.ok && s.message.includes("もう せんろが あるよ") && s.toast.includes("❌"), JSON.stringify(s));
+  await page.waitForTimeout(300);
+  await shot(page, `${name}-10-refused`);
+  result.layout.push(...(await layoutProblems(page)));
+  await button("#draftCancel");
+  await hud(true);
+  s = await stateOf(page);
+  check(`${name}: やめると閉じる`, !s.panel && s.cards && !s.draft);
+
+  // 電車がいる間に置く
+  await running(true);
+  await part("えきめいひょう");
+  await page.waitForFunction(() => window.game.sim.trains.busy, null, { timeout: 60000 });
+  const before = await stateOf(page);
+  await tapCell(page, options, 7, 8);
+  await button("#draftOk");
+  s = await stateOf(page);
+  check(`${name}: 電車がいる間も置ける`, before.busy && s.count === before.count + 1, JSON.stringify([before.busy, s.count - before.count, s.toast]));
+
+  // 回して置く
+  await part("ベンチ");
+  await tapCell(page, options, 17, 12);
+  await button("#draftRotate");
+  s = await stateOf(page);
+  check(`${name}: かいてんで90度回る`, s.draft.rot === 1, JSON.stringify(s.draft));
+  await button("#draftCancel");
+
+  // 検証モード
+  await running(false);
+  const real = (await stateOf(page)).coins;
+  await button("#testBtn");
+  await part("じはんき");
+  await tapCell(page, options, 15, 8);
+  await button("#draftOk");
+  s = await stateOf(page);
+  check(`${name}: 検証モードはコインが減らない`, s.coins === 99999 && (await page.textContent("#coins")) === "99999", JSON.stringify(s));
+  await page.waitForTimeout(300);
+  await shot(page, `${name}-11-testmode`);
+  result.layout.push(...(await layoutProblems(page)));
+  await button("#testBtn");
+  check(`${name}: 検証モードを切ると元の持ち数`, (await stateOf(page)).coins === real, String(real));
+  await running(true);
+  await press(page, options, '#modes [data-mode="look"]');
+}
 
 try {
   for (const options of VIEWPORTS) {
@@ -112,6 +241,8 @@ try {
       if ((await page.locator("#eyeBack").evaluate((e) => e.scrollHeight)) > 72) result.layout.push("文字の折り返し もとに もどす");
       await press(page, options, "#eyeBack");
     }
+
+    await draftFlow(page, options, result);
 
     // データひきつぎ：書き出し → さいしょから → 読み込み → 元に戻る
     await press(page, options, "#menuBtn");
@@ -151,7 +282,7 @@ try {
 
   for (const query of ["?debug=0", ""]) {
     const { context, page } = await open(VIEWPORTS[0], query);
-    check(`HUD は出ない（${query || "指定なし"}）`, await page.evaluate(() => !document.getElementById("debugHud") && !window.game));
+    check(`HUD は出ない（${query || "指定なし"}）`, await page.evaluate(() => !document.getElementById("debugHud") && !document.getElementById("testBtn") && !window.game));
     await context.close();
   }
 

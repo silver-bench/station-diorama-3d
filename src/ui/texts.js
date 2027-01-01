@@ -1,12 +1,13 @@
 // 画面に出す短い文。小学1年生が読めるよう、ひらがな・カタカナだけで書く。
 export const REASONS = {
-  outside: "えきの そとには おけないよ",
+  outside: "はみだしてるよ",
   wrongFloor: "この かいには おけないよ",
   needFloor: "さきに ゆかを おいてね",
-  occupied: "もう なにか おいてあるよ",
+  occupied: "ここは ぶつかってるよ",
   opening: "かいだんや エレベーターの あなだよ",
-  floorInWay: "ゆかが じゃまだよ。さきに けしてね",
-  railInWay: "せんろの うえには おけないよ",
+  floorInWay: "ゆかに ぶつかってるよ。さきに けしてね",
+  railInWay: "せんろに ぶつかってるよ",
+  railFull: "もう せんろが あるよ",
   same: "もう おなじ ものが あるよ",
   noCoins: "コインが たりないよ",
   hasObject: "うえに のっている ものを さきに けしてね",

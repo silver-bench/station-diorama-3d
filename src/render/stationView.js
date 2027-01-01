@@ -6,8 +6,15 @@ import { createPersonMesh } from "./people.js";
 import { ShapeBuilder, toGroup } from "./shapeBuilder.js";
 import { createTrain } from "./trainModel.js";
 
-const M4 = new THREE.Matrix4(), QT = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), ONE = new THREE.Vector3(1, 1, 1), V = new THREE.Vector3();
+const M4 = new THREE.Matrix4(), QT = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), S = new THREE.Vector3(), V = new THREE.Vector3();
 const EXTEND = 48; // マップの外へのばす線路の長さ
+const POP_TIME = 0.55;
+
+/** 1マス分の四角い枠。width は線の太さ。 */
+function frameGeometry(width) {
+  const r = Math.SQRT2 / 2;
+  return new THREE.RingGeometry((0.5 - width) * Math.SQRT2, r, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2);
+}
 
 /** 駅データとシミュレーションの状態を Three.js の表示に写す。状態は変更しない。 */
 export class StationView {
@@ -23,6 +30,8 @@ export class StationView {
     this.gates = new Map();
     this.lifts = new Map();
     this.popups = [];
+    this.bounces = [];
+    this.rings = [];
     this.view = "all";
     this.eye = null;
     this.bubbleScale = 1;
@@ -51,7 +60,7 @@ export class StationView {
       const part = this.map.part(pl);
       const vertical = part.behavior === "vertical";
       if (part.slot === "floor" && footprintCells(part, pl.x, pl.z, pl.rot).some((c) => this.map.isOpening(pl.floor, c.x, c.z))) continue;
-      const key = `${vertical ? "v" : pl.floor}|${part.id}`;
+      const key = `${vertical ? "v" : pl.floor}|${part.id}|${part.size[0]}`;
       if (!batches.has(key)) batches.set(key, { part, layer: vertical ? this.verticals : this.levels.get(pl.floor), list: [] });
       batches.get(key).list.push(pl);
       if (!this.library.fromGlb.has(part.id)) {
@@ -64,9 +73,9 @@ export class StationView {
     this.applyView();
   }
 
-  matrixOf(part, pl) {
+  matrixOf(part, pl, scale = 1) {
     const c = placementCenter(this.grid, part, pl);
-    return M4.compose(V.set(c.x, c.y, c.z), QT.setFromAxisAngle(UP, rotToRadians(pl.rot)), ONE);
+    return M4.compose(V.set(c.x, c.y, c.z), QT.setFromAxisAngle(UP, rotToRadians(pl.rot)), S.setScalar(scale));
   }
 
   addBatch({ part, layer, list }) {
@@ -77,7 +86,7 @@ export class StationView {
       layer.add(m);
       return m;
     };
-    for (const { geometry, material } of this.library.pieces(part.id)) {
+    for (const { geometry, material } of this.library.pieces(part)) {
       const m = make(geometry, material);
       m.castShadow = part.slot !== "floor" && !material.transparent;
       m.receiveShadow = true;
@@ -224,6 +233,50 @@ export class StationView {
       }
     }
     this.updatePopups(dt);
+    this.updatePops(dt);
+  }
+
+  /** 置けた瞬間の演出。パーツがぽんと弾み、足元に光の枠が広がる。 */
+  pop(placed) {
+    for (const pl of placed) {
+      this.bounces.push({ id: pl.id, t: 0 });
+      const part = this.map.part(pl);
+      const c = placementCenter(this.grid, part, pl);
+      const [w, d] = footprint(part, pl.rot);
+      const ring = new THREE.Mesh(this.ringGeo ??= frameGeometry(0.1), new THREE.MeshBasicMaterial({ color: "#fff36b", transparent: true, depthTest: false, depthWrite: false }));
+      ring.renderOrder = 12;
+      ring.position.set(c.x, this.grid.floorY(pl.floor) + 0.08, c.z);
+      this.actors.add(ring);
+      this.rings.push({ ring, w, d, t: 0 });
+    }
+  }
+
+  updatePops(dt) {
+    this.bounces = this.bounces.filter((b) => {
+      b.t = Math.min(b.t + dt, POP_TIME);
+      const pl = this.map.placements.get(b.id);
+      if (!pl) return false;
+      const k = b.t / POP_TIME;
+      const scale = k === 1 ? 1 : 1 + Math.sin(k * Math.PI * 2.5) * (1 - k) * 0.35;
+      for (const m of this.pickables) {
+        const i = m.userData.pids.indexOf(b.id);
+        if (i < 0) continue;
+        m.setMatrixAt(i, this.matrixOf(this.map.part(pl), pl, scale));
+        m.instanceMatrix.needsUpdate = true;
+        m.boundingSphere = null;
+      }
+      return b.t < POP_TIME;
+    });
+    this.rings = this.rings.filter((o) => {
+      o.t += dt;
+      const k = Math.min(1, o.t / 0.7);
+      o.ring.scale.set(o.w * (1 + k * 0.7), 1, o.d * (1 + k * 0.7));
+      o.ring.material.opacity = 1 - k;
+      if (k < 1) return true;
+      this.actors.remove(o.ring);
+      o.ring.material.dispose();
+      return false;
+    });
   }
 
   updateTrains() {
@@ -320,42 +373,75 @@ export class StationView {
   }
 }
 
-/** 置く前の半透明プレビュー。緑は置ける、赤は置けない。 */
+/** 仮置き中の半透明プレビュー。足元の光る枠は、緑が置けるマス、赤が置けない場所。 */
 export class PlacementPreview {
   constructor(scene, map, library) {
     Object.assign(this, { map, library });
     this.root = new THREE.Group();
     this.root.visible = false;
-    this.plate = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthTest: false }));
-    this.plate.renderOrder = 10;
+    const basic = (opacity) => new THREE.MeshBasicMaterial({ transparent: true, opacity, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+    this.fill = basic(0.34);
+    this.edge = basic(1);
+    this.fillGeo = new THREE.PlaneGeometry(0.94, 0.94).rotateX(-Math.PI / 2);
+    this.edgeGeo = frameGeometry(0.1);
+    this.plates = new THREE.Group();
     // 正面（+Z）を示す三角
     const tri = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([-0.32, 0, 0.06, 0, 0, 0.5, 0.32, 0, 0.06], 3));
     this.arrow = new THREE.Mesh(tri, new THREE.MeshBasicMaterial({ color: "#ff8a1f", side: THREE.DoubleSide, depthTest: false, transparent: true }));
-    this.arrow.renderOrder = 11;
+    this.arrow.renderOrder = 12;
     this.pivot = new THREE.Group(); // 向きに合わせて回る部分
     this.pivot.add(this.arrow);
-    this.root.add(this.plate, this.pivot);
+    this.models = new THREE.Group();
+    this.root.add(this.models, this.plates, this.pivot);
     scene.add(this.root);
-    this.partId = null;
+    this.key = null;
   }
 
-  /** level は編集中の階。階段などは 1F から置くが、足元の板は見ている階に出す。 */
-  show(part, pl, ok, level = pl.floor) {
-    if (this.partId !== part.id) {
-      if (this.model) this.root.remove(this.model);
-      this.model = this.library.model(part.id);
-      setFaded(this.model, true, 0.7);
-      this.root.add(this.model);
-      this.partId = part.id;
+  /**
+   * level は編集中の階。階段などは 1F から置くが、足元の板は見ている階に出す。
+   * cells は光らせるマス。segments があれば、実際に置かれる部分だけの形を見せる。
+   */
+  show(part, pl, { ok, level = pl.floor, cells = footprintCells(part, pl.x, pl.z, pl.rot), segments = [] }) {
+    const { grid, catalog } = this.map;
+    const c = placementCenter(grid, part, pl);
+    const pieces = ok && segments[0]?.len
+      ? segments.map((s) => ({ part: catalog.sized(part.id, s.len), at: { ...pl, x: s.x, z: s.z } }))
+      : [{ part, at: pl }];
+    const key = pieces.map((p) => `${p.part.id}@${p.part.size[0]}`).join(",");
+    if (this.key !== key) {
+      this.models.clear();
+      for (const p of pieces) {
+        const model = this.library.model(p.part);
+        setFaded(model, true, 0.65);
+        this.models.add(model);
+      }
+      this.key = key;
     }
-    const c = placementCenter(this.map.grid, part, pl);
-    const [w, d] = footprint(part, pl.rot);
+    pieces.forEach((p, i) => {
+      const at = placementCenter(grid, p.part, p.at);
+      this.models.children[i].position.set(at.x - c.x, 0, at.z - c.z);
+      this.models.children[i].rotation.y = rotToRadians(pl.rot);
+    });
     this.root.position.set(c.x, c.y, c.z);
-    this.model.visible = true;
-    this.model.rotation.y = rotToRadians(pl.rot);
-    this.plate.scale.set(w, 1, d);
-    this.plate.position.y = this.pivot.position.y = this.map.grid.floorY(level) - c.y + (part.behavior === "rail" ? part.yOffset + 0.3 : 0.04);
-    this.plate.material.color.set(ok ? "#3ddc84" : "#ff5a4f");
+    this.models.visible = true;
+
+    const y = grid.floorY(level) - c.y + (part.behavior === "rail" ? part.yOffset + 0.3 : 0.04);
+    const color = ok ? "#2dff8a" : "#ff3b30";
+    this.fill.color.set(color);
+    this.edge.color.set(color);
+    while (this.plates.children.length < cells.length) {
+      const g = new THREE.Group();
+      const fill = new THREE.Mesh(this.fillGeo, this.fill), edge = new THREE.Mesh(this.edgeGeo, this.edge);
+      fill.renderOrder = 10;
+      edge.renderOrder = 11;
+      g.add(fill, edge);
+      this.plates.add(g);
+    }
+    this.plates.children.forEach((g, i) => {
+      g.visible = i < cells.length;
+      if (g.visible) g.position.set(grid.worldX(cells[i].x) - c.x, y, grid.worldZ(cells[i].z) - c.z);
+    });
+    this.pivot.position.y = y;
     this.pivot.rotation.y = rotToRadians(pl.rot);
     this.arrow.position.z = part.size[1] / 2;
     this.arrow.visible = part.rotations.length > 1;
@@ -364,8 +450,15 @@ export class PlacementPreview {
 
   /** 消すモードで、選んでいるパーツの足元を赤くする。 */
   mark(part, pl) {
-    this.show(part, pl, false);
-    this.model.visible = this.arrow.visible = false;
+    this.show(part, pl, { ok: false });
+    this.models.visible = this.arrow.visible = false;
+  }
+
+  /** 足元の枠をゆっくり光らせる。 */
+  update(time) {
+    const k = 0.5 + 0.5 * Math.sin(time * 5);
+    this.fill.opacity = 0.22 + k * 0.22;
+    this.edge.opacity = 0.65 + k * 0.35;
   }
 
   hide() { this.root.visible = false; }

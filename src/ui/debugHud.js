@@ -1,13 +1,23 @@
 /** ?debug=1 のときだけ出す診断表示。描画回数は影の分もふくめて数える。 */
 export class DebugHud {
-  constructor(renderer, audio) {
+  constructor(renderer, audio, onTestMode) {
     this.renderer = renderer;
     this.audio = audio;
     renderer.info.autoReset = false;
-    this.el = Object.assign(document.createElement("pre"), { id: "debugHud" });
+    this.el = Object.assign(document.createElement("div"), { id: "debugHud" });
+    this.text = document.createElement("pre");
+    this.button = Object.assign(document.createElement("button"), { id: "testBtn", type: "button", onclick: () => onTestMode(!this.testMode) });
+    this.el.append(this.text, this.button);
     document.body.append(this.el);
+    this.setTestMode(false);
     this.frames = 0;
     this.since = performance.now();
+  }
+
+  setTestMode(on) {
+    this.testMode = on;
+    this.button.textContent = `検証モード（コイン最大） ${on ? "ON" : "OFF"}`;
+    this.button.setAttribute("aria-pressed", on);
   }
 
   /** 描画の直前に呼ぶ。 */
@@ -25,7 +35,7 @@ export class DebugHud {
       triangles: this.renderer.info.render.triangles,
       audio: this.audio.state,
     };
-    this.el.textContent = [
+    this.text.textContent = [
       `FPS ${this.stats.fps}`,
       `draw ${this.stats.calls}`,
       `tri ${this.stats.triangles}`,
