@@ -67,7 +67,7 @@ async function measure(page, seconds = 5) {
 
 /** 画面の外にはみ出した、または重なったボタン。 */
 const layoutProblems = (page) => page.evaluate(() => {
-  const boxes = [...document.querySelectorAll("#hud button, #status, #master, #eyeBack, #toast.on, #testBtn, #news")]
+  const boxes = [...document.querySelectorAll("#hud button, #facing, #status, #master, #eyeBack, #toast.on, #testBtn, #news")]
     .filter((e) => e.getClientRects().length && !e.closest("#cards"))
     .map((e) => ({ e, name: e.id || e.dataset.mode || e.dataset.view || e.className, r: e.getBoundingClientRect() }));
   const out = boxes.filter(({ r }) => r.left < 0 || r.top < 0 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1).map((b) => `はみ出し ${b.name}`);
@@ -294,6 +294,81 @@ const cardProblems = (page) => page.evaluate(() => {
   }
   return out;
 });
+
+/** 正面の矢印、「いまの むき」、ホームの はし の自動の向き合わせ、デッキと外階段。 */
+async function facingFlow(page, options, result) {
+  const { name } = options;
+  const part = (label) => press(page, options, `#cards .part:has-text("${label}")`);
+  const guide = () => page.evaluate(() => {
+    const e = document.getElementById("facing"), g = window.game, r = e.getBoundingClientRect(), b = document.getElementById("rotateBtn").getBoundingClientRect();
+    if (e.hidden) return null;
+    // 画面に見える「正面」の向きと、矢印の向きのずれ
+    const t = g.rig.controls.target, rot = Number(e.dataset.rot), d = [[0, 1], [1, 0], [0, -1], [-1, 0]][rot];
+    const p = t.clone().project(g.rig.camera), q = t.clone().add({ x: d[0] * 0.5, y: 0, z: d[1] * 0.5 }).project(g.rig.camera);
+    const real = Math.atan2((q.x - p.x) * innerWidth, (q.y - p.y) * innerHeight), diff = g.ui.angle - real;
+    return { rot, auto: e.classList.contains("auto"), text: e.innerText, off: Math.abs(Math.atan2(Math.sin(diff), Math.cos(diff))), above: r.bottom <= b.top && b.top - r.bottom < 20 };
+  });
+  await page.evaluate(() => { const g = window.game; g.home(); g.dayEnding = true; for (let x = 4; x < 12; x += 4) g.map.add("rail_straight", 0, x, 11, 0, 0); g.progress.adjustCoins(1000); g.mapChanged(); });
+  await press(page, options, '#modes [data-mode="place"]');
+  await hideHud(page, true);
+  await part("きほんの");
+  check(`${name}: 向きのない床では「いまの むき」を出さない`, (await guide()) === null);
+  await part("じはんき");
+  await page.waitForTimeout(700);
+  const seen = [];
+  for (let i = 0; i < 4; i++) {
+    const g = await guide();
+    seen.push(g.rot);
+    check(`${name}: 「いまの むき」が、かいてんボタンの上で、見たままの向きを指す（${g.rot}）`, g.text.includes("いまの むき") && g.above && g.off < 0.45, JSON.stringify(g));
+    if (i === 1) await shot(page, `${name}-40-guide`);
+    await press(page, options, "#rotateBtn");
+    await page.waitForTimeout(700);
+  }
+  check(`${name}: かいてんを押すたびに、ちがう向きになる`, new Set(seen).size === 4, seen.join());
+  result.layout.push(...(await layoutProblems(page)));
+  if (!options.hasTouch) {
+    await lookAt(page, 5, 8);
+    for (const [label, x, z] of [["じはんき", 5, 7], ["ホームの", 6, 10]]) {
+      await part(label);
+      const p = await pointAt(page, options, x, z);
+      await page.mouse.move(p.x, p.y);
+      await page.waitForTimeout(300);
+      check(`${name}: ${label}のプレビューに正面の矢印`, await page.evaluate(() => window.game.preview.arrow.visible && window.game.preview.arrow.count === 1));
+      await shot(page, `${name}-41-arrow-${x}`);
+    }
+  }
+  // 線路の両がわを、まとめて置く
+  await part("ホームの");
+  check(`${name}: ホームの はし は「じどう」`, (await guide()).auto);
+  let arrows = 0;
+  await dragCells(page, options, [4, 10], [11, 14], async () => { arrows = await page.evaluate(() => window.game.preview.arrow.count); await shot(page, `${name}-42-edge-auto`); });
+  const rots = () => page.evaluate(() => [10, 14].map((z) => Array.from({ length: 8 }, (_, i) => window.game.map.floorAt(0, 4 + i, z)?.rot).join("")).join("/"));
+  check(`${name}: まとめて置いた ホームの はし が、どちらも線路を向く`, arrows === 16 && (await rots()) === "00000000/22222222", `${arrows} ${await rots()}`);
+  await press(page, options, "#undoBtn");
+  await press(page, options, "#rotateBtn");
+  const turned = await guide();
+  await tapCell(page, options, 6, 10);
+  const manual = await page.evaluate(() => window.game.map.floorAt(0, 6, 10).rot);
+  check(`${name}: かいてんを押したあとは、その向きのまま置く`, !turned.auto && manual === turned.rot, JSON.stringify([turned, manual]));
+  await press(page, options, "#undoBtn");
+
+  // デッキと外階段を近くから。人が歩道から上がってくる
+  await press(page, options, '#modes [data-mode="look"]');
+  await page.evaluate(() => {
+    const g = window.game, c = g.rig.controls, far = innerWidth < innerHeight ? 1.7 : 1;
+    c.target.set(4, 1.5, 8);
+    g.rig.camera.position.set(4 - 11 * far, 1.5 + 8 * far, 8 + 15 * far);
+    c.update();
+    g.dayEnding = false;
+  });
+  const states = () => page.evaluate(() => window.game.sim.passengers.list.filter((p) => p.way).map((p) => p.pos.y));
+  const ys = [];
+  for (let i = 0; i < 24; i++) { ys.push(...(await states())); await page.waitForTimeout(250); }
+  check(`${name}: 歩道・外階段・デッキのどこにも、歩いている人がいる`, ys.some((y) => y < 0.01) && ys.some((y) => y > 0.5 && y < 4.5) && ys.some((y) => y > 4.99), String(ys.length));
+  await shot(page, `${name}-43-deck`);
+  await page.evaluate(() => { window.game.home(); });
+  await hideHud(page, false);
+}
 
 /** けすモードのドラッグ一括削除。 */
 async function eraseFlow(page, options) {
@@ -609,6 +684,8 @@ async function fillStation(page) {
     for (let x = 24; x < 40; x++) add("fence_rail", 1, x, 26);
     for (const x of [26, 27, 28]) add("ticket_gate", 1, x, 18);
     add("station_exit", 1, 32, 25);
+    for (const z of [25, 26]) for (const x of [10, 11]) add("floor_normal", 0, x, z);
+    add("station_exit", 0, 10, 26);
     add("kiosk_shop", 1, 34, 20); add("soba_shop", 0, 4, 16, 2); add("soba_shop", 1, 4, 20); add("kiosk_shop", 0, 20, 24, 2);
     g.mapChanged();
     g.sim.update(0.01);
@@ -679,6 +756,7 @@ try {
     result.openLook = await openRatio(page);
     // お悩みの人がたくさんいるときも、バッジは4個まで
     result.badgesMax = 0;
+    await page.waitForFunction(() => [...window.game.view.people.values()].some((v) => v.bubble), null, { timeout: 30000 }); // 街から歩いてくる人を待つ
     for (let i = 0; i < 20; i++) {
       result.badgesMax = Math.max(result.badgesMax, (await stateOf(page)).badges);
       await page.waitForTimeout(300);
@@ -710,6 +788,7 @@ try {
 
     await buildFlow(page, options, result);
     await eraseFlow(page, options);
+    await facingFlow(page, options, result);
 
     // データひきつぎ：書き出し → さいしょから → 読み込み → 元に戻る
     const code = await exportCode(page, options);

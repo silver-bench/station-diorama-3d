@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { COLORS, NIGHT, SOLID, bake, fitText, mat, textureMat } from "./materials.js";
+import { SIDEWALK_EDGE, sidewalkGeometries } from "./outsideView.js";
 import { ShapeBuilder, toGroup } from "./shapeBuilder.js";
 
 const DAY = { sky: "#bfe6f7", hemiSky: "#f4fbff", hemiGround: "#b9c9a4", hemi: 1.9, sun: "#fff3dc", sunPower: 2.1, line: "#2f6fa8" };
@@ -68,10 +69,10 @@ export class World {
   // ---- 広さ ----
 
   /**
-   * 使える広さと、次に広がる場所（next。なければ null）を表示する。rows は線路が外へのびている行で、フェンスを立てない。
+   * 使える広さと、外周の歩道と、次に広がる場所（next。なければ null）を表示する。rows は線路が外へのびている行で、フェンスを立てない。
    * 変わったときだけ作り直す。
    */
-  setArea(next, rows) {
+  setArea(next, rows, outside) {
     const { grid } = this;
     const key = JSON.stringify([grid.width, grid.depth, next, rows]);
     if (key === this.areaKey) return;
@@ -84,7 +85,7 @@ export class World {
       layers.push(plane("#b6d08f", x0, z0, x0 + this.maxArea.width, z0 + this.maxArea.depth, -1.045));
       layers.push(plane("#cbcf9f", x0, z0, x0 + next.width, z0 + next.depth, -1.03));
     }
-    layers.push(plane("#d8cfb4", x0 - 0.3, z0 - 0.3, x1 + 0.3, z1 + 0.3, -1.01));
+    layers.push(plane("#d8cfb4", x0, z0, x1, z1, -1.01), ...sidewalkGeometries(outside));
     this.ground.geometry.dispose();
     this.ground.geometry = mergeGeometries(layers);
 
@@ -124,11 +125,13 @@ function buildWorks({ x0, z0, x1, z1, x2, z2 }, rows) {
     for (const dx of [-0.36, 0.36]) put(mat(COLORS.steelDark), 0.06, 1.02, 0.06, dx, 0).add(mat(COLORS.steelDark), new THREE.BoxGeometry(c ? 0.06 : 0.44, 0.05, c ? 0.44 : 0.06), x + dx * c, Y + 0.025, z - dx * s);
     put(mat("#ff9a2e", { glow: -1 }), 0.12, 0.12, 0.1, 0, 1.0); // 夜に光る工事灯
   };
-  if (x2 > x1) for (let z = z0 + 0.5; z < z1; z++) if (!onRail(z)) fence(x1 + 0.45, z, Math.PI / 2);
-  if (z2 > z1) for (let x = x0 + 0.5; x < x1; x++) fence(x, z1 + 0.45, 0);
+  const E = SIDEWALK_EDGE; // 歩道の外がわに立てる
+  if (x2 > x1) for (let z = z0 + 0.5; z < z1; z++) if (!onRail(z)) fence(x1 + E, z, Math.PI / 2);
+  if (z2 > z1) for (let x = x0 + 0.5; x < x1; x++) fence(x, z1 + E, 0);
 
   const cone = (x, z) => {
     if (onRail(z)) return;
+    if (x > x0 - E - 0.3 && x < x1 + E + 0.3 && z > z0 - E - 0.3 && z < z1 + E + 0.3) return; // 歩道の上
     b.box(mat("#e2622a"), 0.5, 0.06, 0.5, x, Y, z);
     b.add(mat("#ff7a33"), new THREE.CylinderGeometry(0.05, 0.2, 0.7, 10), x, Y + 0.4, z);
     b.add(mat("#ffffff", { glow: 0.15 }), new THREE.CylinderGeometry(0.1, 0.14, 0.16, 10), x, Y + 0.42, z);
@@ -152,9 +155,10 @@ function buildWorks({ x0, z0, x1, z1, x2, z2 }, rows) {
   if (x2 > x1) {
     // 2階の建物にかくれにくい、手前のほうから探す。
     const free = [z1 - 2, z1 - 5, (z0 + z1) / 2 - 3].find((z) => !rows.some((r) => Math.abs(r - z) < 2.6)) ?? z1 - 1;
-    board((x1 + x2) / 2 + 0.2, free, Math.min(6, x2 - x1 - 0.7));
+    const w = Math.min(5, Math.max(3.3, x2 - x1 - E));
+    board(x1 + E + 0.4 + w / 2, free, w);
   }
-  if (z2 > z1) board((x0 + x1) / 2, (z1 + z2) / 2, 6);
+  if (z2 > z1) board((x0 + x1) / 2, Math.max((z1 + z2) / 2, z1 + E + 0.5), 6);
   const group = toGroup(b.build());
   for (const m of group.children) m.castShadow = m.receiveShadow = true;
   return group;
@@ -164,7 +168,7 @@ function addTown(scene, grid, maxArea) {
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   // いちばん広がったときの敷地と、その左右（線路をのばす帯）、カメラの手前には、何も置かない。
-  const x0 = -grid.originX - 3, x1 = -grid.originX + maxArea.width + 3, z0 = -grid.originZ - 2, z1 = -grid.originZ + maxArea.depth + 2;
+  const x0 = -grid.originX - 3, x1 = -grid.originX + maxArea.width + 3, z0 = -grid.originZ - 6, z1 = -grid.originZ + maxArea.depth + 6;
   const trees = [], houses = [];
   for (let i = 0; i < 420; i++) {
     const x = 8 + (rnd() - 0.5) * 150, z = (rnd() - 0.5) * 110;

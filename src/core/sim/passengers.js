@@ -7,12 +7,13 @@ const cellKey = (c) => `${c.f},${c.x},${c.z}`;
 
 /**
  * 乗客の AI。1 人は「目的地 goal」と「経路 path」を持ち、着いたら plan() で次を決める。
- * state: walk / link / ev / use / sit / wait / board / alight / stuck / ask / leave
+ * state: enter / walk / link / ev / use / sit / wait / board / alight / stuck / ask / depart / leave
+ * enter / depart は、街の歩道から出入口まで（出入口から街まで）歩いているところ。通り道は p.way（world/outside.js が決める）。
  * ask は「❗」を出して、えきちょうを待っているところ（p.quest がある間）。
  */
 export class PassengerSystem {
-  constructor({ map, nav, trains, elevators, progress, bus, config, random = Math.random }) {
-    Object.assign(this, { map, nav, trains, elevators, progress, bus, random });
+  constructor({ map, nav, outside, trains, elevators, progress, bus, config, random = Math.random }) {
+    Object.assign(this, { map, nav, outside, trains, elevators, progress, bus, random });
     this.grid = map.grid;
     this.cfg = config.passenger;
     this.askTime = config.service.waitFor;
@@ -57,26 +58,61 @@ export class PassengerSystem {
       wantsTicket: kind === "board" && this.random() < this.cfg.ticketRate,
       jx: (this.random() - 0.5) * 0.4, jz: (this.random() - 0.5) * 0.4,
       state: "stuck", stuckKind: null, stuckT: 0, holdT: 0, t: 0,
-      goal: null, path: [], i: 0, bubble: null, crowdHelp: false, thanked: false, replan: false,
+      way: null, goal: null, path: [], i: 0, bubble: null, crowdHelp: false, thanked: false, replan: false,
       shopsSeen: new Set(), bought: false, quest: null, askT: 0,
     };
     this.list.push(p);
     return p;
   }
 
-  /** wanted を渡すと、その種類（"wheel" など）のお客さんにする。 */
+  /**
+   * 街の歩道に現れて、出入口まで歩いてくる。
+   * wanted を渡すと、その種類（"wheel" など）のお客さんにする。接客イベントですぐ話しかけられるよう、出入口から始める。
+   */
   spawnBoarder(wanted = null) {
     const exits = [];
     for (const pl of this.map.byBehavior("gate")) {
       if (this.map.part(pl).gate !== "exit") continue;
-      exits.push(...this.exitCells(pl));
+      exits.push(...this.exitCells(pl).map((c) => ({ ...c, pid: pl.id })));
     }
     if (!exits.length) return null;
-    const cell = exits[Math.floor(this.random() * exits.length)];
+    const { pid, ...cell } = exits[Math.floor(this.random() * exits.length)];
     const p = this.create("board", cell, false, this.grid.center(cell.f, cell.x, cell.z), wanted);
-    this.plan(p);
+    if (wanted || !this.startWay(p, pid, "enter")) this.plan(p);
     return p;
   }
+
+  /** 出入口 pid と街の間を歩き始める。道がつながっていなければ false（これまでどおり、出入口で現れて消える）。 */
+  startWay(p, pid, state) {
+    const points = this.outside.way(pid, p.noStairs, { x: p.jx * 2.2, z: p.jz * 2.2 }, this.random);
+    if (!points) return false;
+    points.unshift(this.stepPoint(p, p.cell));
+    if (state === "enter") points.reverse();
+    p.way = { pid, points, i: 1, key: this.outside.signature(pid) };
+    if (state === "enter") {
+      p.pos = { ...points[0] };
+      p.scale = 0;
+      p.heading = Math.atan2(points[1].x - points[0].x, points[1].z - points[0].z);
+    }
+    p.state = state;
+    return true;
+  }
+
+  /** 1歩進む。着いたら true。階段では少しゆっくり歩く。 */
+  followWay(p, dt) {
+    const w = p.way, to = w.points[w.i], from = w.points[w.i - 1];
+    const slope = to.y !== from.y && (to.x !== from.x || to.z !== from.z);
+    if (this.moveTo(p, to, dt, slope ? 0.75 : 1)) w.i++;
+    return w.i >= w.points.length;
+  }
+
+  do_enter(p, dt) {
+    if (!this.followWay(p, dt)) return;
+    p.way = null;
+    this.plan(p);
+  }
+
+  do_depart(p, dt) { if (this.followWay(p, dt)) this.leave(p); }
 
   spawnAlighter(train, door) {
     if (this.list.length >= this.cfg.max) return;
@@ -509,7 +545,9 @@ export class PassengerSystem {
       p.state = "wait";
       p.needT = 0;
     } else if (g.type === "exit") {
-      this.leave(p);
+      this.release(p);
+      p.bubble = null;
+      if (!this.startWay(p, this.map.objectAt(p.cell.f, p.cell.x, p.cell.z)?.id, "depart")) this.leave(p);
     } else {
       this.beStuck(p, "stairs");
     }
@@ -610,7 +648,46 @@ export class PassengerSystem {
       } else if (p.state === "link" || p.state === "ev") {
         if (!this.nav.hasLink(p.link.link)) this.dropFromLink(p);
         else p.replan = true;
+      } else if (p.state === "enter" || p.state === "depart") this.fixWay(p);
+    }
+  }
+
+  /** 街との道が変わったとき。来る人は新しい道の同じくらい進んだところへ移り、帰る人はその場で見えなくなる。 */
+  fixWay(p) {
+    const { pid, key } = p.way, done = this.wayDone(p);
+    if (key === this.outside.signature(pid)) return;
+    if (p.state === "depart" || !this.map.placements.has(pid)) return this.leave(p);
+    if (this.startWay(p, pid, "enter")) return this.skipWay(p, done);
+    p.way = null;
+    p.pos = this.grid.center(p.cell.f, p.cell.x, p.cell.z);
+    this.plan(p);
+  }
+
+  wayLength({ points }, to = points.length) {
+    let n = 0;
+    for (let i = 1; i < to; i++) n += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y, points[i].z - points[i - 1].z);
+    return n;
+  }
+
+  /** 道をどこまで進んだか（0〜1）。 */
+  wayDone({ way, pos }) {
+    const a = way.points[way.i - 1];
+    return Math.min(1, (this.wayLength(way, way.i) + Math.hypot(pos.x - a.x, pos.y - a.y, pos.z - a.z)) / this.wayLength(way));
+  }
+
+  /** 道の rate（0〜1）のところから歩き始める。みんなが同じ所に集まらないようにするため。 */
+  skipWay(p, rate) {
+    const { points } = p.way;
+    let rest = this.wayLength(p.way) * rate;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i], d = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+      if (d && rest <= d) {
+        const k = rest / d;
+        p.way.i = i;
+        p.pos = { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k };
+        return;
       }
+      rest -= d;
     }
   }
 

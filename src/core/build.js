@@ -18,9 +18,15 @@ export class Builder {
 
   canPay(cost) { return this.progress.testMode || cost <= this.progress.coins; }
 
-  /** (x, z) を左上にして、1 個置いたらどうなるか。 */
-  single(partId, floor, x, z, rot) {
+  /** 「ホームの はし」は線路のほうへ向ける。線路がとなりにない、または自分で回した（manual）なら rot のまま。 */
+  autoRot(part, floor, x, z, rot, manual) {
+    return part.boarding && !manual ? this.map.edgeRot(floor, x, z, rot) ?? rot : rot;
+  }
+
+  /** (x, z) を左上にして、1 個置いたらどうなるか。manual は、プレイヤーが自分で回した向きのとき true。 */
+  single(partId, floor, x, z, rot, manual = false) {
     const part = this.map.catalog.get(partId);
+    rot = this.autoRot(part, floor, x, z, rot, manual);
     const rail = part.behavior === "rail";
     if (rail) ({ x, z } = this.map.railLane(floor, x, z, rot));
     const res = this.map.plan(partId, floor, x, z, rot);
@@ -37,8 +43,9 @@ export class Builder {
   /**
    * from から to までなぞったときの一括配置。part.drag が "rect" なら四角、"line" なら長いほうの軸に沿う 1 列（線路は幅3マスの 1 列）。
    * 置けないマスはとばす。コインが足りなければ、from に近いほうから買える分だけ置く。
+   * 「ホームの はし」は、1マスずつ線路のほうへ向ける（manual でなければ）。
    */
-  stroke(partId, floor, from, to, rot) {
+  stroke(partId, floor, from, to, rot, manual = false) {
     const { map } = this;
     const part = map.catalog.get(partId);
     if (part.behavior === "rail") return this.railStroke(part, floor, from, to);
@@ -52,18 +59,19 @@ export class Builder {
     let count = 0;
     for (const z of range(from.z, to.z, map.grid.depth)) {
       for (const x of range(from.x, to.x, map.grid.width)) {
-        const res = map.check(partId, floor, x, z, rot);
+        const turn = this.autoRot(part, floor, x, z, rot, manual);
+        const res = map.check(partId, floor, x, z, turn);
         let { reason } = res;
         if (!reason && !this.canPay(this.price(part, count + 1))) reason = "noCoins";
         if (!reason) {
           count++;
           for (const old of res.replaces) replaces.add(old);
         }
-        cells.push({ x, z, ok: !reason, reason });
+        cells.push({ x, z, rot: turn, ok: !reason, reason });
       }
     }
-    const good = cells.filter((c) => c.ok);
-    return this.bulkPlan(part, { floor, rot, cells, count, replaces: [...replaces], units: good.map(({ x, z }) => ({ x, z })), items: good.map(({ x, z }) => ({ x, z, rot })) });
+    const good = cells.filter((c) => c.ok).map(({ x, z, rot }) => ({ x, z, rot }));
+    return this.bulkPlan(part, { floor, rot, cells, count, replaces: [...replaces], units: good, items: good });
   }
 
   /** 線路の 1 列。なぞった列を中心に、幅3マスの線路を長さ 1 マスずつ調べてつなぐ。 */
@@ -84,7 +92,7 @@ export class Builder {
     return this.bulkPlan(part, { floor, rot, cells, count: units.length, replaces: [], units, items: map.railSegments(units, rot, part.size[0]).map((s) => ({ ...s, rot })) });
   }
 
-  /** units は、プレビューで 1 つずつ見せる位置（左上のマス）。 */
+  /** units は、プレビューで 1 つずつ見せる位置（左上のマス。rot があればその向き）。 */
   bulkPlan(part, { cells, count, items, ...rest }) {
     return {
       bulk: true, ok: count > 0, reason: count ? null : mostCommon(cells.map((c) => c.reason)) ?? "outside",

@@ -38,7 +38,7 @@ test("混雑中に改札を増やすと感謝される", () => {
   config.passenger.spawnEvery = 0.35;
   config.passenger.maxBoarders = 60;
   const { log, place, run } = setup({ config, seed: 2 });
-  run(20);
+  run(32); // 街の歩道から改札まで歩いてくる時間も入れる
   assert.ok(log.worry.crowd > 0);
   const before = log.thanks;
   place("ticket_gate", 1, 17, 9);

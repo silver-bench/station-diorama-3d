@@ -20,7 +20,7 @@ const tactileMat = () => textureMat("tactile", 128, 40, (g) => {
   }
 });
 
-const wheelchairMat = () => textureMat("wheelchair", 128, 128, (g) => {
+export const wheelchairMat = () => textureMat("wheelchair", 128, 128, (g) => {
   g.fillStyle = "#1c6fd0"; g.fillRect(0, 0, 128, 128);
   g.strokeStyle = g.fillStyle = "#fff"; g.lineWidth = 9; g.lineCap = g.lineJoin = "round";
   g.beginPath(); g.arc(56, 24, 9, 0, 7); g.fill();

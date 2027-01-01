@@ -16,6 +16,8 @@ export class Catalog {
       const part = {
         yOffset: 0, model: null, cost: 0, name: raw.id, procedural: raw.id, rotations: [0, 1, 2, 3],
         slot: SLOT_BY_BEHAVIOR[raw.behavior] ?? "object",
+        // 正面があるか。"front"：矢印で正面を見せる / "axis"：たてか よこか だけ / null：向きの見た目がない
+        facing: raw.behavior === "rail" ? "axis" : raw.behavior === "walkable" && !raw.boarding ? null : "front",
         ...raw,
       };
       this.parts.push(part);

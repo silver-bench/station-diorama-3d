@@ -49,6 +49,7 @@ class Game {
     this.viewMode = "all";
     this.partId = "vending_machine";
     this.rot = 0;
+    this.turned = false; // いまのパーツを、自分で回したか。回したら、ホームの はし の自動の向き合わせより優先する
     this.running = false;
     this.lastHint = -99;
     this.hints = {};
@@ -342,8 +343,10 @@ class Game {
     const { rotations, behavior } = this.catalog.get(id);
     // 電車が走れるのは横向きだけなので、線路はいつも横向きから始める。
     if (behavior === "rail" || !rotations.includes(this.rot)) this.rot = rotations[0];
+    this.turned = false;
     this.clearPreview();
     this.ui.setPart(id);
+    this.showFacing();
     if (!silent) this.audio.play("tap");
   }
 
@@ -351,10 +354,20 @@ class Game {
     if (this.mode !== "place") return;
     const { rotations } = this.catalog.get(this.partId);
     if (rotations.length < 2) return this.ui.toast("これは まわせないよ");
-    this.rot = rotations[(rotations.indexOf(this.rot) + 1) % rotations.length];
+    // 自動で線路を向いているときは、見えている向きから回す。
+    const now = this.ui.facing?.rot ?? this.rot;
+    this.rot = rotations[(rotations.indexOf(now) + 1) % rotations.length];
+    this.turned = true;
+    this.showFacing();
     this.audio.play("tap");
     if (this.stroke) this.showStroke();
     else if (this.target) this.showPreview(this.recenter(this.target));
+  }
+
+  /** 「いまの むき」のガイド。rot は、プレビューが自動で決めた向き（なければ、選んでいる向き）。 */
+  showFacing(rot = this.rot) {
+    const { facing, boarding } = this.catalog.get(this.partId);
+    this.ui.setFacing(facing && { rot, axis: facing === "axis", auto: !!boarding && !this.turned });
   }
 
   // ---- 置く ----
@@ -384,12 +397,13 @@ class Game {
     };
   }
 
-  planAt(t) { return this.builder.single(this.partId, t.floor, t.x, t.z, t.rot); }
+  planAt(t) { return this.builder.single(this.partId, t.floor, t.x, t.z, t.rot, this.turned); }
 
   showPreview(t) {
     this.target = t;
     const plan = this.planAt(t); // 線路は、近くの線路にそろった位置になる
-    this.preview.show(this.catalog.get(this.partId), { ...t, x: plan.x, z: plan.z }, plan, t.level);
+    this.preview.show(this.catalog.get(this.partId), { ...t, x: plan.x, z: plan.z, rot: plan.rot }, plan, t.level);
+    this.showFacing(plan.rot);
   }
 
   clearPreview() {
@@ -482,10 +496,11 @@ class Game {
     this.mapChanged();
   }
 
-  planStroke() { return this.builder.stroke(this.partId, this.anchor.floor, this.stroke.from, this.stroke.to, this.rot); }
+  planStroke() { return this.builder.stroke(this.partId, this.anchor.floor, this.stroke.from, this.stroke.to, this.rot, this.turned); }
 
   showStroke() {
     const plan = this.planStroke();
+    this.showFacing(plan.units[0]?.rot ?? plan.rot);
     this.preview.showStroke(this.catalog.get(this.partId), plan, this.anchor.level);
     this.ui.setCost({ ...this.stroke.at, ok: plan.ok, text: plan.ok ? (plan.cost ? `🪙${plan.cost}` : "ただ") : this.reasonText(plan.reason) });
   }
@@ -580,7 +595,7 @@ class Game {
   // ---- 乗客の目線 ----
 
   eyeCandidates() {
-    return this.sim.passengers.list.filter((p) => ["walk", "link", "ev", "wait"].includes(p.state) && p.scale >= 1);
+    return this.sim.passengers.list.filter((p) => ["enter", "walk", "link", "ev", "wait", "depart"].includes(p.state) && p.scale >= 1);
   }
 
   enterEye() {
@@ -723,6 +738,7 @@ class Game {
     this.view.update(dt, t / 1000);
     this.preview.update(t / 1000);
     this.rig.update(dt);
+    if (this.mode === "place") this.ui.turnFacing(this.rig.view, dt);
     this.hud?.begin();
     this.renderer.render(this.scene, this.rig.camera);
     this.hud?.end();

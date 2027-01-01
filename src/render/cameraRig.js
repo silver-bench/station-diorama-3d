@@ -33,6 +33,12 @@ export class CameraRig {
     return { x0: -originX, x1: width - originX, z0: -originZ, z1: depth - originZ };
   }
 
+  /** カメラの向き。yaw は見ている方角（0 なら奥 = -Z）、tilt は真上から見たときが 0。「いまの むき」の矢印を、見たままの向きにするため。 */
+  get view() {
+    const { controls } = this;
+    return { yaw: controls.getAzimuthalAngle(), tilt: controls.getPolarAngle() };
+  }
+
   /** 画面の縦横比に合わせて、駅全体が入る位置に戻す。 */
   home() {
     const { x0, x1, z0, z1 } = this.bounds;
@@ -46,7 +52,11 @@ export class CameraRig {
       offset.multiplyScalar(THREE.MathUtils.clamp(1.6 / this.camera.aspect, 1, 1.2));
     }
     if (portrait) offset.setLength(this.fitDistance(offset.clone().normalize()));
-    else offset.multiplyScalar(Math.max(1, 1.35 / this.camera.aspect) * grow);
+    else {
+      // 手前の歩道と外階段の下まで、下のボタンにかくれずに見えるようにする。
+      offset.multiplyScalar(Math.max(1, 1.35 / this.camera.aspect) * grow * 1.14);
+      this.controls.target.z += 1.2;
+    }
     this.controls.maxDistance = Math.max(MAX_DISTANCE, offset.length() * (portrait ? 1 : 1.3));
     this.camera.position.copy(this.controls.target).add(offset);
     this.controls.update();

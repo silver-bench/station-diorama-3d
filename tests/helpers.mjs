@@ -7,6 +7,7 @@ import { Progress } from "../src/core/sim/progress.js";
 import { Simulation } from "../src/core/sim/simulation.js";
 import { Catalog } from "../src/core/world/catalog.js";
 import { Grid } from "../src/core/world/grid.js";
+import { rectCells } from "../src/core/world/outside.js";
 import { StationMap } from "../src/core/world/stationMap.js";
 
 export { CONFIG, EventBus, Progress, StationMap };
@@ -61,3 +62,19 @@ export function setup({ seed = 1, config = CONFIG, autoDay = true } = {}) {
 }
 
 export const step = (from, goals, sim, opts) => sim.nav.findPath(from, goals, opts);
+
+/** デッキ・外階段・街側エレベーターが、線路・床・物にめりこまず、歩道に着いていること。どの駅でも成り立つ。 */
+export function assertOutside(map, sim) {
+  const o = sim.outside, { grid } = map, tag = (c) => `(${c.x},${c.z})`;
+  for (const d of o.descents) {
+    for (const c of rectCells(d.rect)) {
+      if (!grid.inBounds(c.x, c.z)) { assert.ok(o.isSidewalk(c.x, c.z), `${d.kind} が歩道の外 ${tag(c)}`); continue; }
+      for (const f of grid.levels) assert.ok(!map.floorAt(f, c.x, c.z) && !map.objectAt(f, c.x, c.z), `${d.kind} が ${f}階のものにめりこむ ${tag(c)}`);
+      assert.ok(!o.deck.has(`${c.x},${c.z}`), `${d.kind} とデッキがかさなる ${tag(c)}`);
+    }
+    for (const c of rectCells(d.landing)) assert.ok(o.isSidewalk(c.x, c.z) && !o.reserved.has(`${c.x},${c.z}`), `${d.kind} の着地が歩道ではない ${tag(c)}`);
+  }
+  assert.equal(o.reserved.size, o.descents.reduce((n, d) => n + d.rect.w * d.rect.d, 0), "外階段どうしがかさなる");
+  for (const c of o.deck.values()) assert.ok(!map.floorAt(c.f, c.x, c.z) && !map.objectAt(c.f, c.x, c.z), `デッキが 2F のものとかさなる ${tag(c)}`);
+  for (const p of o.pillars()) assert.ok(grid.inBounds(p.x, p.z) ? !map.floorAt(0, p.x, p.z) && !map.objectAt(0, p.x, p.z) : o.isSidewalk(p.x, p.z), `柱が 1F のものにめりこむ ${tag(p)}`);
+}

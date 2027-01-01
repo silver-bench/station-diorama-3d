@@ -26,6 +26,12 @@ export const CONFIG = {
 
   day: { trainsPerDay: 4 },
 
+  /**
+   * 駅と街のつなぎ目（CONTEXT.md の「外界接続ソケット規格」）。単位は m＝マス。
+   * sidewalk: 外周の歩道の幅 / stairsRun: 外階段の水平の長さ / liftSize: 街側エレベーターの一辺 / street: 歩道を歩く最大の長さ（streetMin より短い道は、ほかにあれば使わない）
+   */
+  outside: { sidewalk: 3, stairsRun: 6, liftSize: 2, street: 9, streetMin: 3 },
+
   /** お店に立ち寄る範囲（正面から歩いて何マスか）。近くを通った人が、カタログの lure の割合で買う。 */
   shop: { radius: 3 },
 
@@ -56,7 +62,7 @@ export const CONFIG = {
     carLength: 7,
     doorOffsets: [-2, 2],
     perCar: 5,
-    firstWait: 3,
+    firstWait: 10, // 街から歩いてくる人が、1本目にも間に合うように
     interval: 15,
     arriveTime: 6,
     departTime: 6,
@@ -76,9 +82,9 @@ export const CONFIG = {
     openingRush: 5,
     maxBoarders: 26,
     types: {
-      normal: { weight: 0.68, speed: 2.3, need: "thirst", needRate: 0.4 },
+      normal: { weight: 0.745, speed: 2.3, need: "thirst", needRate: 0.4 },
       elder: { weight: 0.19, speed: 1.5, need: "rest", needRate: 0.75 },
-      wheel: { weight: 0.13, speed: 1.8, need: null, needRate: 0, noStairs: true },
+      wheel: { weight: 0.065, speed: 1.8, need: null, needRate: 0, noStairs: true },
     },
     ticketRate: 0.35,
     crowdAfter: 3,

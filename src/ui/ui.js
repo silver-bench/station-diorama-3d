@@ -55,6 +55,33 @@ export class UI {
 
   setUndo(can) { $("undoBtn").disabled = !can; }
 
+  /**
+   * かいてんボタンの上の「いまの むき」。facing は { rot, axis, auto } か、向きのないパーツなら null。
+   * axis は、たてか よこかだけのパーツ（線路）。auto は、線路のほうへ自動で向くとき。
+   */
+  setFacing(facing) {
+    this.facing = facing;
+    const e = $("facing");
+    e.hidden = !facing;
+    if (!facing) return;
+    e.classList.toggle("axis", facing.axis);
+    e.classList.toggle("auto", facing.auto);
+    e.dataset.rot = facing.rot;
+  }
+
+  /** 矢印を、いまのカメラから見た向きへ回す。まわり道をせずに、近いほうへ回る。 */
+  turnFacing({ yaw, tilt }, dt) {
+    if (!this.facing) return;
+    // rot は上から見て左回りに 90 度ずつで、0 が手前（+Z）。画面では、上が 0 度で右回り。
+    const to = Math.PI - this.facing.rot * (Math.PI / 2) + yaw;
+    this.angle ??= to;
+    const diff = Math.atan2(Math.sin(to - this.angle), Math.cos(to - this.angle));
+    this.angle += diff * Math.min(1, dt * 11);
+    const lean = Math.min(tilt, 0.8);
+    const css = `perspective(260px) rotateX(${lean.toFixed(3)}rad) rotateZ(${this.angle.toFixed(3)}rad)`;
+    if (css !== this.facingCss) $("facing").querySelector("svg").style.transform = this.facingCss = css;
+  }
+
   /** ドラッグ中の合計コイン。指でかくれないよう、少し上に出す。null なら消す。 */
   setCost(c) {
     const e = $("cost");

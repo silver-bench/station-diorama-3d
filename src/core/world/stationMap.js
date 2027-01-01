@@ -244,6 +244,17 @@ export class StationMap {
     return at;
   }
 
+  /**
+   * 「ホームの はし」の点字ブロックを向ける、となりの線路の向き。線路がなければ null。
+   * 線路の長い辺のほう（電車のドアが来る側）を先に選ぶ。両側にあれば、いまの向き rot のほう。
+   */
+  edgeRot(floor, x, z, rot) {
+    const dirs = DIRS.map((d, dir) => ({ dir, rail: this.floorAt(floor, x + d.dx, z + d.dz) })).filter(({ rail }) => rail && this.part(rail).behavior === "rail");
+    const long = dirs.filter(({ dir, rail }) => dir % 2 === rail.rot % 2);
+    const list = long.length ? long : dirs;
+    return (list.find((d) => d.dir === rot) ?? list[0])?.dir ?? null;
+  }
+
   /** 線路の 1 マス分の長さ（幅は3マス）に何があるか。{ cells, reason } で、reason が null なら置ける。 */
   railSlice(floor, x, z, rot) {
     const cells = footprintCells(this.catalog.sized(this.rail.id, 1), x, z, rot);

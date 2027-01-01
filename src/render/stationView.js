@@ -4,6 +4,7 @@ import { pickBubbles } from "./bubblePick.js";
 import { BADGE_SIZE, createBadge, createCoinText } from "./bubbles.js";
 import { COLORS, SOLID, canvasTexture, mat, setFaded } from "./materials.js";
 import { Crowd, personLook } from "./people.js";
+import { buildOutside } from "./outsideView.js";
 import { RAIL } from "./proceduralParts.js";
 import { ShapeBuilder } from "./shapeBuilder.js";
 import { createTrain } from "./trainModel.js";
@@ -97,7 +98,9 @@ export class StationView {
     this.addLifts(lifts);
     this.addStructure();
     this.addLights();
-    this.world.setArea(this.sim.progress.nextArea, this.sim.trains.trains.filter((t) => t.f === 0).map((t) => t.z));
+    this.cabins = buildOutside(this.sim.outside, { ground: this.levels.get(0), deck: this.levels.get(1), tall: this.verticals });
+    for (const c of this.cabins) c.y = 0;
+    this.world.setArea(this.sim.progress.nextArea, this.sim.outside.rows, this.sim.outside);
     this.applyView();
   }
 
@@ -139,7 +142,7 @@ export class StationView {
       if (map.isFloor(0, x, z)) base.push([c.x, c.z, 0.8]);
       else if (map.isOpening(0, x, z)) base.push([c.x, c.z, 1]);
       for (const f of grid.levels) {
-        if (f < 1 || !map.isFloor(f, x, z) || map.floorAt(f - 1, x, z) || map.objectAt(f - 1, x, z)) continue;
+        if (f < 1 || !map.isFloor(f, x, z) || map.floorAt(f - 1, x, z) || map.objectAt(f - 1, x, z) || (f === 1 && this.sim.outside.paved.has(`${x},${z}`))) continue;
         const corner = (dx, dz) => !map.isFloor(f, x + dx, z) && !map.isFloor(f, x, z + dz);
         if (corner(-1, -1) || corner(1, -1) || corner(-1, 1) || corner(1, 1) || (x % 4 === 2 && z % 4 === 0)) pillars.push([f, c.x, c.z]);
       }
@@ -347,11 +350,23 @@ export class StationView {
       const car = this.sim.elevators.cars.get(pid);
       if (car) this.setLift(l, car);
     }
+    this.updateCabins(dt);
     const { night } = this.world;
     for (const m of this.pools) m.visible = night > 0 && (this.view === "all" || m.userData.level === this.view);
     this.poolMaterial.opacity = night * 0.85;
     this.updatePopups(dt);
     this.updatePops(dt);
+  }
+
+  /** 街側のエレベーターのかご。乗っている人の高さに合わせる。だれもいなければ 1F へもどる。 */
+  updateCabins(dt) {
+    for (const c of this.cabins) {
+      const rider = this.sim.passengers.list.find((p) => p.way && Math.abs(p.pos.x - c.x) < 0.7 && Math.abs(p.pos.z - c.z) < 0.7);
+      const to = rider?.pos.y ?? 0;
+      c.y += rider ? to - c.y : Math.max(-dt * 2, Math.min(dt * 2, to - c.y));
+      c.mesh.setMatrixAt(c.i, M4.makeTranslation(0, c.y, 0).premultiply(c.base));
+      c.mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   /** 置けた瞬間の演出。パーツがぽんと弾み、置いた範囲のまわりに光の枠が広がる。 */
@@ -518,6 +533,19 @@ export class StationView {
   }
 }
 
+const ARROW_LENGTH = 1.15;
+/** 正面（+Z）を指す、白いふちどりの太い矢印。根もとが原点。濃い色と白を、1つの形にまとめる。 */
+function arrowGeometry() {
+  const outline = (g) => [[-0.15 - g, -g], [0.15 + g, -g], [0.15 + g, 0.55 - g], [0.42 + g * 2, 0.55 - g], [0, ARROW_LENGTH + g * 1.6], [-0.42 - g * 2, 0.55 - g], [-0.15 - g, 0.55 - g]];
+  const pos = [], color = [], c = new THREE.Color();
+  for (const [grow, hex] of [[0.08, "#ffffff"], [0, "#ff6a00"]]) {
+    const pts = outline(grow).map(([x, z]) => new THREE.Vector2(x, z));
+    c.set(hex);
+    for (const tri of THREE.ShapeUtils.triangulateShape(pts, [])) for (const i of tri) { pos.push(pts[i].x, 0, pts[i].y); color.push(c.r, c.g, c.b); }
+  }
+  return new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)).setAttribute("color", new THREE.Float32BufferAttribute(color, 3));
+}
+
 const GOOD = new THREE.Color("#2dff8a"), BAD = new THREE.Color("#ff3b30"), KEEP = new THREE.Color("#4ab4ff"), EMPTY = new THREE.Color("#ffffff");
 
 /** 置く前の半透明プレビュー。足元の光る枠は、緑が置けるマス、赤が置けないマス・消えるマス、青が守られるマス。 */
@@ -537,22 +565,37 @@ export class PlacementPreview {
     };
     this.fill = plates(new THREE.PlaneGeometry(0.94, 0.94).rotateX(-Math.PI / 2), 10);
     this.edge = plates(frameGeometry(0.1), 11);
-    // 正面（+Z）を示す三角
-    const tri = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([-0.32, 0, 0.06, 0, 0, 0.5, 0.32, 0, 0.06], 3));
-    this.arrow = new THREE.Mesh(tri, new THREE.MeshBasicMaterial({ color: "#ff8a1f", side: THREE.DoubleSide, depthTest: false, transparent: true }));
+    // 正面（お客さんが立つ側、ホームの はし なら点字ブロックの側）を指す矢印。一括配置では、置けるマスの数だけ 1 回で描く。
+    this.arrow = new THREE.InstancedMesh(arrowGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, depthTest: false, depthWrite: false, transparent: true, fog: false }), maxArea.width * maxArea.depth);
     this.arrow.renderOrder = 12;
-    this.pivot = new THREE.Group(); // 向きに合わせて回る部分
-    this.pivot.add(this.arrow);
+    this.arrow.frustumCulled = false;
+    this.arrows = []; // { x, y, z, rot, from, scale }。from は中心から根もとまで
     this.models = new THREE.Group();
     this.ghosts = new THREE.Group();
     this.ghostSets = new Map();
-    this.root.add(this.models, this.ghosts, this.pivot);
+    this.root.add(this.models, this.ghosts, this.arrow);
     scene.add(this.root);
     this.key = null;
   }
 
   /** 枠の高さ。線路だけは下がった位置に出す。 */
   plateY(part, level) { return this.map.grid.floorY(level) + (part.behavior === "rail" ? part.yOffset + 0.3 : 0.04); }
+
+  setArrows(list) {
+    this.arrows = list;
+    this.arrow.count = list.length;
+    this.arrow.visible = list.length > 0;
+    this.moveArrows(0);
+  }
+
+  /** 矢印を前後にゆらす。k は 0〜1。 */
+  moveArrows(k) {
+    this.arrows.forEach(({ x, y, z, rot, from, scale }, i) => {
+      const { dx, dz } = DIRS[rot], d = from + k * 0.18 * scale;
+      this.arrow.setMatrixAt(i, M4.compose(V.set(x + dx * d, y, z + dz * d), QT.setFromAxisAngle(UP, rotToRadians(rot)), S.setScalar(scale)));
+    });
+    this.arrow.instanceMatrix.needsUpdate = true;
+  }
 
   setPlates(cells, y) {
     const { grid } = this.map;
@@ -597,10 +640,8 @@ export class PlacementPreview {
 
     const y = this.plateY(part, level);
     this.setPlates(plan.cells, y);
-    this.pivot.position.set(c.x, y, c.z);
-    this.pivot.rotation.y = rotToRadians(pl.rot);
-    this.arrow.position.z = part.size[1] / 2;
-    this.arrow.visible = part.rotations.length > 1;
+    // 1マスの床は足もとから、物は正面のふちから矢印を出す。
+    this.setArrows(part.facing === "front" ? [{ x: c.x, y: y + 0.02, z: c.z, rot: pl.rot, from: part.slot === "object" ? part.size[1] / 2 + 0.05 : -0.1, scale: 1.25 }] : []);
     this.root.visible = true;
   }
 
@@ -625,15 +666,17 @@ export class PlacementPreview {
       if (!set.visible) continue;
       for (const m of set.children) {
         m.count = good.length;
-        good.forEach(({ x, z }, i) => {
-          const c = placementCenter(this.map.grid, unit, { x, z, rot: plan.rot, floor: plan.floor });
-          m.setMatrixAt(i, M4.makeRotationY(rotToRadians(plan.rot)).setPosition(c.x, c.y, c.z));
+        good.forEach(({ x, z, rot = plan.rot }, i) => {
+          const c = placementCenter(this.map.grid, unit, { x, z, rot, floor: plan.floor });
+          m.setMatrixAt(i, M4.makeRotationY(rotToRadians(rot)).setPosition(c.x, c.y, c.z));
         });
         m.instanceMatrix.needsUpdate = true;
       }
     }
+    const y = this.plateY(part, level) + 0.02;
+    this.setArrows(part.facing === "front" ? good.map(({ x, z, rot = plan.rot }) => ({ x: this.map.grid.worldX(x), y, z: this.map.grid.worldZ(z), rot, from: -0.35, scale: 0.6 })) : []);
     this.ghosts.visible = true;
-    this.models.visible = this.arrow.visible = false;
+    this.models.visible = false;
     this.root.visible = true;
   }
 
@@ -664,6 +707,7 @@ export class PlacementPreview {
     const k = 0.5 + 0.5 * Math.sin(time * 5);
     this.fill.material.opacity = 0.22 + k * 0.22;
     this.edge.material.opacity = 0.65 + k * 0.35;
+    if (this.root.visible && this.arrow.visible) this.moveArrows(k);
   }
 
   hide() { this.root.visible = false; }

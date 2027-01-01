@@ -60,7 +60,14 @@
     <button id="finishBtn" type="button" hidden></button>
     <div id="build" hidden>
       <div id="cards"></div>
-      <button id="rotateBtn" type="button"><i>🔄</i>かいてん</button>
+      <div id="turn">
+        <div id="facing" role="status" hidden>
+          <small>いまの むき</small>
+          <span><svg viewBox="-50 -50 100 100" aria-hidden="true"><rect x="-24" y="-20" width="48" height="40" rx="7"/><path class="front" d="M-9 8V-20H-24L0 -47L24 -20H9V8Z"/><path class="back" d="M-9 -8V20H-24L0 47L24 20H9V-8Z"/></svg></span>
+          <em>じどう</em>
+        </div>
+        <button id="rotateBtn" type="button"><i>🔄</i>かいてん</button>
+      </div>
     </div>
     <div id="modes" role="group" aria-label="モード">
       <button type="button" data-mode="look"><i>👁️</i><b>みる</b><small>カメラ</small></button>

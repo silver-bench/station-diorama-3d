@@ -70,7 +70,18 @@ i { font-style: normal; }
 .part[aria-pressed="true"] { background: var(--green-soft); border-color: var(--green); }
 .part.poor span { color: var(--red); }
 .part.poor img { opacity: .45; }
-#rotateBtn { flex: none; width: 92px; border-radius: 20px; background: var(--orange); color: #3a1d00; box-shadow: var(--shadow); font-size: 16px; }
+#turn { flex: none; position: relative; display: grid; }
+/* いまの むき：駅を見るじゃまにならないよう、かいてんボタンのすぐ上にだけ出す */
+#facing { position: absolute; right: 0; bottom: calc(100% + 8px); width: 100%; padding: 6px 4px 4px; display: grid; justify-items: center; gap: 0; border-radius: 18px; background: rgba(255, 255, 255, .94); box-shadow: var(--shadow); pointer-events: none; }
+#facing small { font-size: 12px; line-height: 1.2; text-align: center; word-break: keep-all; }
+#facing span { width: 78px; height: 68px; display: grid; place-items: center; }
+#facing svg { width: 82px; height: 82px; overflow: visible; }
+#facing rect { fill: #dbe6ec; stroke: #9db2bf; stroke-width: 3; }
+#facing path { fill: #ff6a00; stroke: #fff; stroke-width: 4; stroke-linejoin: round; paint-order: stroke; }
+#facing .back { display: none; } #facing.axis .back { display: block; }
+#facing em { display: none; padding: 1px 9px; border-radius: 9px; background: var(--green); color: #fff; font-size: 11px; font-style: normal; line-height: 1.35; }
+#facing.auto em { display: block; }
+#rotateBtn { width: 92px; border-radius: 20px; background: var(--orange); color: #3a1d00; box-shadow: var(--shadow); font-size: 16px; }
 #rotateBtn i { display: block; font-size: 32px; line-height: 1.2; }
 #toast { position: absolute; z-index: 2; left: 50%; top: calc(max(var(--pad), env(safe-area-inset-top)) + var(--news)); width: max-content; max-width: 92vw; background: rgba(36, 50, 60, .93); color: #fff; padding: 11px 20px; border-radius: 24px; font-size: 18px; text-align: center; opacity: 0; transform: translate(-50%, -8px); transition: opacity .2s, transform .2s; }
 #toast.on { opacity: 1; transform: translate(-50%, 0); }
@@ -251,6 +262,8 @@ body.night, html:has(body.night) { background: #25386b; }
   .part { width: 68px; padding: 2px 1px 3px; border-width: 2px; border-radius: 10px; gap: 0; }
   .part img { width: 36px; height: 36px; }
   .part b { font-size: 10px; line-height: 1.15; min-height: 23px; } .part span { font-size: 11px; }
+  #facing { padding: 3px 1px 1px; border-radius: 12px; bottom: calc(100% + 5px); } #facing small { font-size: 9px; }
+  #facing span { width: 54px; height: 46px; } #facing svg { width: 56px; height: 56px; } #facing em { padding: 0 6px; font-size: 9px; }
   #rotateBtn { width: 58px; border-radius: 14px; font-size: 11px; padding: 0; } #rotateBtn i { font-size: 22px; }
   #toast { font-size: 14px; padding: 7px 14px; }
   #finishBtn { min-height: 44px; padding: 0 18px; font-size: 15px; }

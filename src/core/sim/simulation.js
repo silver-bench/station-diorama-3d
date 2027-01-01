@@ -1,5 +1,6 @@
 import { NavGraph } from "../world/navGraph.js";
 import { frontCells } from "../world/grid.js";
+import { Outside } from "../world/outside.js";
 import { ElevatorSystem } from "./elevators.js";
 import { PassengerSystem } from "./passengers.js";
 import { ServiceSystem } from "./service.js";
@@ -16,9 +17,10 @@ export class Simulation {
     this.bus = bus;
     this.config = config;
     this.nav = new NavGraph(map);
+    this.outside = new Outside(map, config);
     this.trains = new TrainSystem(map, config, bus);
     this.elevators = new ElevatorSystem(map, config);
-    this.passengers = new PassengerSystem({ map, nav: this.nav, trains: this.trains, elevators: this.elevators, progress, bus, config, random });
+    this.passengers = new PassengerSystem({ map, nav: this.nav, outside: this.outside, trains: this.trains, elevators: this.elevators, progress, bus, config, random });
     this.service = new ServiceSystem({ passengers: this.passengers, trains: this.trains, progress, nav: this.nav, bus, config, random });
     this.time = 0;
     // 走っている電車も数えて、1日の本数をこえる電車は出さない。最後の電車が出たとき、ほかの電車は残らない。
@@ -29,6 +31,7 @@ export class Simulation {
 
   mapChanged() {
     this.nav.rebuild();
+    this.outside.refresh();
     this.trains.refresh();
     this.elevators.refresh();
     this.passengers.onMapChanged();

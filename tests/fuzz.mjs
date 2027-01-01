@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { StationMap, catalog, seeded, setup } from "./helpers.mjs";
+import { StationMap, assertOutside, catalog, seeded, setup } from "./helpers.mjs";
 
 /** 営業中の駅をでたらめに編集しながら動かす。 */
 export function fuzz(from, to) {
@@ -25,6 +25,7 @@ export function fuzz(from, to) {
         if (pl && !map.removeBlocker(pl) && map.part(pl).behavior !== "rail") map.remove(pl.id);
       }
       sim.mapChanged();
+      assertOutside(map, sim);
       run(1);
     }
     // 編集でできる駅は、読み直しても1つも欠けない。
