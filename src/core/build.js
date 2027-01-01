@@ -16,6 +16,13 @@ export class Builder {
   /** 長さ n マスの線路（線路以外は n 個）の値段。線路は 1 本分の値段を長さで割り、切り上げる。 */
   price(part, n) { return part.behavior === "rail" ? Math.ceil((part.cost * n) / part.size[0]) : part.cost * n; }
 
+  /** まだ昇進していなくて使えないとき、その理由。使えるなら null。 */
+  lockOf(part, floor) {
+    const top = floor + (Number.isInteger(part.span) ? part.span - 1 : 0);
+    if (!this.progress.canUse(part.unlock)) return "lockedPart";
+    return top > this.map.openTop() && this.map.grid.hasFloor(top) ? "lockedFloor" : null;
+  }
+
   canPay(cost) { return this.progress.testMode || cost <= this.progress.coins; }
 
   /** 「ホームの はし」は線路のほうへ向ける。線路がとなりにない、または自分で回した（manual）なら rot のまま。 */
@@ -32,7 +39,7 @@ export class Builder {
     const res = this.map.plan(partId, floor, x, z, rot);
     const count = rail ? res.segments.reduce((n, s) => n + s.len, 0) : 1;
     const cost = this.price(part, count);
-    const reason = res.reason ?? (this.canPay(cost) ? null : "noCoins");
+    const reason = this.lockOf(part, floor) ?? res.reason ?? (this.canPay(cost) ? null : "noCoins");
     return {
       ok: !reason, reason, partId, floor, rot, x, z, count, cost, replaces: res.replaces,
       cells: res.cells.map((c) => ({ ...c, ok: !reason, reason })),
@@ -55,13 +62,13 @@ export class Builder {
       // さくは列に沿う向きにそろえる。
       if ((rot % 2 === 0) !== alongX) rot = alongX ? rot - 1 : rot + 1;
     }
-    const replaces = new Set(), cells = [];
+    const replaces = new Set(), cells = [], locked = this.lockOf(part, floor);
     let count = 0;
     for (const z of range(from.z, to.z, map.grid.depth)) {
       for (const x of range(from.x, to.x, map.grid.width)) {
         const turn = this.autoRot(part, floor, x, z, rot, manual);
         const res = map.check(partId, floor, x, z, turn);
-        let { reason } = res;
+        let reason = locked ?? res.reason;
         if (!reason && !this.canPay(this.price(part, count + 1))) reason = "noCoins";
         if (!reason) {
           count++;
@@ -79,7 +86,7 @@ export class Builder {
     const { map } = this, { grid } = map;
     const alongX = Math.abs(to.x - from.x) >= Math.abs(to.z - from.z), rot = alongX ? 0 : 1;
     const lane = map.railLane(floor, from.x - (alongX ? 0 : map.railHalf), from.z - (alongX ? map.railHalf : 0), rot);
-    const wrong = part.floors && !part.floors.includes(floor) ? "wrongFloor" : null;
+    const wrong = this.lockOf(part, floor) ?? (part.floors && !part.floors.includes(floor) ? "wrongFloor" : null);
     const cells = [], units = [];
     for (const v of alongX ? range(from.x, to.x, grid.width) : range(from.z, to.z, grid.depth)) {
       const at = alongX ? { x: v, z: lane.z } : { x: lane.x, z: v };

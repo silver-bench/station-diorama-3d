@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { COLORS, NIGHT, SOLID, bake, fitText, mat, textureMat } from "./materials.js";
+import { COLORS, NIGHT, SOLID, bake, mat, textureMat } from "./materials.js";
 import { SIDEWALK_EDGE, sidewalkGeometries } from "./outsideView.js";
 import { ShapeBuilder, toGroup } from "./shapeBuilder.js";
+import { nextMat } from "./townView.js";
 
 const DAY = { sky: "#bfe6f7", hemiSky: "#f4fbff", hemiGround: "#b9c9a4", hemi: 1.9, sun: "#fff3dc", sunPower: 2.1, line: "#2f6fa8" };
 const DARK = { sky: "#25386b", hemiSky: "#a9bdf5", hemiGround: "#5b6690", hemi: 1.25, sun: "#b9caff", sunPower: 0.85, line: "#a9d0ff" };
@@ -35,7 +36,6 @@ export class World {
     this.lines = new THREE.LineSegments(undefined, new THREE.LineBasicMaterial({ color: DAY.line, transparent: true, opacity: 0.32 }));
     this.lines.visible = false;
     scene.add(this.ground, this.works, this.lines);
-    addTown(scene, grid, maxArea);
     this.night = 0; // いま
     this.nightTo = 0; // 目標
   }
@@ -70,10 +70,11 @@ export class World {
 
   /**
    * 使える広さと、外周の歩道と、次に広がる場所（next。なければ null）を表示する。rows は線路が外へのびている行で、フェンスを立てない。
-   * 変わったときだけ作り直す。
+   * 外周に道路があるとき（hasRoad）は、フェンスやコーンは出さない（看板は townView.js が道路の外に立てる）。変わったときだけ作り直す。
    */
-  setArea(next, rows, outside) {
+  setArea(next, rows, outside, hasRoad) {
     const { grid } = this;
+    if (hasRoad) next = null;
     const key = JSON.stringify([grid.width, grid.depth, next, rows]);
     if (key === this.areaKey) return;
     this.areaKey = key;
@@ -140,12 +141,7 @@ function buildWorks({ x0, z0, x1, z1, x2, z2 }, rows) {
   if (x2 > x1) { for (const z of steps(z0, z2)) cone(x2, z); for (const x of steps(x1 + 2, x2 - 2)) { cone(x, z0); if (z2 === z1) cone(x, z2); } }
   if (z2 > z1) { for (const x of steps(x0, x2 > x1 ? x2 - 2 : x2)) cone(x, z2); for (const z of steps(z1 + 2, z2 - 2)) { cone(x0, z); if (x2 === x1) cone(x2, z); } }
 
-  const sign = textureMat("nextArea", 512, 176, (g, w, h) => {
-    g.fillStyle = "#ffd02e"; g.fillRect(0, 0, w, h);
-    g.fillStyle = "#26282b"; g.fillRect(10, 10, w - 20, h - 20);
-    g.fillStyle = "#ffd02e"; g.fillRect(16, 16, w - 32, h - 32);
-    g.fillStyle = "#26282b"; fitText(g, "🚧 つぎは ここが", w / 2, 58, w - 60, 56); fitText(g, "ひろがる！", w / 2, 122, w - 60, 60);
-  }, 0.3);
+  const sign = nextMat();
   const board = (x, z, w) => {
     const h = (w * 176) / 512;
     for (const dx of [-w * 0.36, w * 0.36]) b.box(mat(COLORS.steelDark), 0.12, 0.9 + h, 0.1, x + dx, Y, z - 0.08);
@@ -162,39 +158,4 @@ function buildWorks({ x0, z0, x1, z1, x2, z2 }, rows) {
   const group = toGroup(b.build());
   for (const m of group.children) m.castShadow = m.receiveShadow = true;
   return group;
-}
-
-function addTown(scene, grid, maxArea) {
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  // いちばん広がったときの敷地と、その左右（線路をのばす帯）、カメラの手前には、何も置かない。
-  const x0 = -grid.originX - 3, x1 = -grid.originX + maxArea.width + 3, z0 = -grid.originZ - 6, z1 = -grid.originZ + maxArea.depth + 6;
-  const trees = [], houses = [];
-  for (let i = 0; i < 420; i++) {
-    const x = 8 + (rnd() - 0.5) * 150, z = (rnd() - 0.5) * 110;
-    const house = rnd() < 0.24, s = 0.8 + rnd() * 0.7, c = rnd();
-    if (z > z0 && z < z1) continue;
-    if (z > 0 && x > x0 - 20 && x < x1 + 14) continue;
-    (house ? houses : trees).push({ x, z, s, c });
-  }
-  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), color = new THREE.Color();
-  const put = (geo, list, colors) => {
-    const m = new THREE.InstancedMesh(geo, SOLID, list.length);
-    list.forEach((o, i) => {
-      Q.setFromAxisAngle(UP, Math.floor(o.c * 4) * (Math.PI / 2) + (colors.spin ? o.c * 6 : 0));
-      m.setMatrixAt(i, M.compose(new THREE.Vector3(o.x, -1.05, o.z), Q, new THREE.Vector3(o.s, o.s, o.s)));
-      m.setColorAt(i, color.set(colors.list[Math.floor(o.c * 97) % colors.list.length]));
-    });
-    scene.add(m);
-  };
-  // 幹は葉の色とかけ合わさるので、茶色に見える濃い色にしておく。
-  const tree = new ShapeBuilder()
-    .add(mat("#b0603a"), new THREE.CylinderGeometry(0.16, 0.22, 1.1, 7).toNonIndexed(), 0, 0.55, 0)
-    .add(mat("#ffffff"), new THREE.IcosahedronGeometry(1.05, 1), 0, 1.95, 0).build()[0].geometry;
-  put(tree, trees, { list: ["#5fae57", "#74bf5f", "#8ccc6a", "#f3b7c8"], spin: true });
-  const house = new ShapeBuilder().box(mat("#ffffff"), 3, 2.2, 2.6);
-  const window_ = mat("#a9bccb"), lit = mat("#ffd98a", { glow: -1 });
-  for (const s of [-1, 1]) for (const x of [-0.75, 0.75]) house.panel(x * s > 0 ? lit : window_, 0.6, 0.6, x, 1.2, s * 1.31, s > 0 ? 0 : Math.PI);
-  put(house.build()[0].geometry, houses, { list: ["#fff4df", "#f6e3d3", "#e8f0f3", "#fbe9b8"] });
-  put(new ShapeBuilder().add(mat("#ffffff"), new THREE.CylinderGeometry(0.02, 2.25, 1.4, 4).rotateY(Math.PI / 4), 0, 2.9, 0).build()[0].geometry, houses, { list: ["#d9704f", "#5a86b8", "#6d9b6a", "#a5694f"] });
 }

@@ -1,13 +1,13 @@
 // 3つの画面サイズで実際に遊んで確かめる。 使い方: npm run e2e（全部） / npm run e2e -- iphone-day（下の ALL から選ぶ）
-// pc・iphone・ipad は配置・削除・音・ひきつぎ、-day は報告・夜・次の日・昇進・広い駅、fps は速さだけを1画面ずつ測る。
+// pc・iphone・ipad は配置・削除・音・ひきつぎ、-day は報告・夜・次の日・昇進・広い駅、-new は図鑑・ラッシュ・車両・4つの路線・3F・かんしょう、fps は速さだけを1画面ずつ測る。
 // 1つずつ別々に起動すれば、同時に走らせられる（ポートとレポートは分かれる）。ただし FPS は低めに出るので、fps だけは単独で走らせる。
 // ブラウザは PC に入っている Edge を使う（BROWSER_CHANNEL=chrome で変更できる）。
 import { spawn } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-const ALL = ["pc", "iphone", "ipad", "pc-day", "iphone-day", "ipad-day", "common", "fps"];
+const ALL = ["pc", "iphone", "ipad", "pc-day", "iphone-day", "ipad-day", "pc-new", "iphone-new", "ipad-new", "common", "fps"];
 const only = process.argv.slice(2);
 if (only.some((n) => !ALL.includes(n))) throw new Error(`使えるのは ${ALL.join(" / ")}`);
 const wants = (name) => !only.length || only.includes(name);
@@ -21,6 +21,8 @@ const VIEWPORTS = [
   { name: "ipad", viewport: { width: 1024, height: 768 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
 ];
 
+const reportFile = new URL(`report${only.map((n) => `-${n}`).join("")}.json`, shots);
+await rm(reportFile, { force: true }); // 途中で落ちたときに、前の結果を今の結果と見まちがえないように
 const server = spawn(process.execPath, [fileURLToPath(new URL("serve.mjs", import.meta.url))], { env: { ...process.env, PORT: String(PORT) }, stdio: "pipe" });
 await new Promise((resolve, reject) => { server.stdout.once("data", resolve); server.once("exit", () => reject(new Error("サーバーを起動できません"))); });
 await mkdir(shots, { recursive: true });
@@ -210,7 +212,7 @@ async function buildFlow(page, options, result) {
   check(`${name}: 四角の一括配置は1回のもどすで戻る`, s.rows === start.rows && s.coins === start.coins);
 
   // 1列の一括配置。とちゅうの線路はとばす
-  await part("せんろ");
+  await part("JRの");
   await tapCell(page, options, 9, 12);
   const rail = await stateOf(page);
   check(`${name}: 線路もタップなら1個だけ置かれる`, rail.count === start.count + 1 && rail.coins === start.coins - 10);
@@ -254,7 +256,6 @@ async function buildFlow(page, options, result) {
   await page.evaluate(() => { const g = window.game; g.erase(g.map.objectAt(0, 4, 8)); });
   check(`${name}: けしたパーツも、もどすで戻る`, (await stateOf(page)).count === start.count - 1 && (await undo()).rows === start.rows);
   await press(page, options, '#modes [data-mode="place"]');
-  await hud(true);
 
   // 電車がいる間に置く
   await running(true);
@@ -268,12 +269,15 @@ async function buildFlow(page, options, result) {
   // 検証モード
   await running(false);
   const real = (await stateOf(page)).coins;
+  await hud(true);
   await press(page, options, "#testBtn");
+  await hud(false);
   await part("じはんき");
   await tapCell(page, options, 15, 8);
   s = await stateOf(page);
   check(`${name}: 検証モードはコインが減らない`, s.coins === 99999 && (await page.textContent("#coins")) === "99999", s.toast);
   result.layout.push(...(await layoutProblems(page)));
+  await hud(true);
   await press(page, options, "#testBtn");
   check(`${name}: 検証モードを切ると元の持ち数`, (await stateOf(page)).coins === real, String(real));
   await running(true);
@@ -305,10 +309,14 @@ async function facingFlow(page, options, result) {
     // 画面に見える「正面」の向きと、矢印の向きのずれ
     const t = g.rig.controls.target, rot = Number(e.dataset.rot), d = [[0, 1], [1, 0], [0, -1], [-1, 0]][rot];
     const p = t.clone().project(g.rig.camera), q = t.clone().add({ x: d[0] * 0.5, y: 0, z: d[1] * 0.5 }).project(g.rig.camera);
-    const real = Math.atan2((q.x - p.x) * innerWidth, (q.y - p.y) * innerHeight), diff = g.ui.angle - real;
-    return { rot, auto: e.classList.contains("auto"), text: e.innerText, off: Math.abs(Math.atan2(Math.sin(diff), Math.cos(diff))), above: r.bottom <= b.top && b.top - r.bottom < 20 };
+    const c = g.guide.camera, u = t.clone().set(0, 0, 0), look = (w) => w.applyMatrix4(c.matrixWorldInverse), o = look(u.clone()), k = look(u.clone().set(Math.sin(g.guide.angle), 0, Math.cos(g.guide.angle)));
+    c.updateMatrixWorld();
+    const ink = document.getElementById("facingView").getContext("2d").getImageData(0, 0, 224, 224).data.filter((a, i) => i % 4 === 3 && a > 200).length / 224 ** 2;
+    // 駅のカメラで見た正面の向きと、ミニ3Dの中での正面の向き（どちらも画面の上での角度）
+    const real = Math.atan2((q.x - p.x) * innerWidth, (q.y - p.y) * innerHeight), diff = Math.atan2(k.x - o.x, k.y - o.y) - real;
+    return { rot, ink, auto: e.classList.contains("auto"), text: e.innerText, off: Math.abs(Math.atan2(Math.sin(diff), Math.cos(diff))), above: r.bottom <= b.top && b.top - r.bottom < 20 };
   });
-  await page.evaluate(() => { const g = window.game; g.home(); g.dayEnding = true; for (let x = 4; x < 12; x += 4) g.map.add("rail_straight", 0, x, 11, 0, 0); g.progress.adjustCoins(1000); g.mapChanged(); });
+  await page.evaluate(() => { const g = window.game; g.home(); g.dayEnding = true; for (let x = 4; x < 12; x += 4) g.map.add("rail_jr", 0, x, 11, 0, 0); g.progress.adjustCoins(1000); g.mapChanged(); });
   await press(page, options, '#modes [data-mode="place"]');
   await hideHud(page, true);
   await part("きほんの");
@@ -319,7 +327,7 @@ async function facingFlow(page, options, result) {
   for (let i = 0; i < 4; i++) {
     const g = await guide();
     seen.push(g.rot);
-    check(`${name}: 「いまの むき」が、かいてんボタンの上で、見たままの向きを指す（${g.rot}）`, g.text.includes("いまの むき") && g.above && g.off < 0.45, JSON.stringify(g));
+    check(`${name}: 「いまの むき」が、かいてんボタンの上で、見たままの向きを指す（${g.rot}）`, g.text.includes("いまの むき") && g.above && g.off < 0.45 && g.ink > 0.15, JSON.stringify(g));
     if (i === 1) await shot(page, `${name}-40-guide`);
     await press(page, options, "#rotateBtn");
     await page.waitForTimeout(700);
@@ -328,20 +336,21 @@ async function facingFlow(page, options, result) {
   result.layout.push(...(await layoutProblems(page)));
   if (!options.hasTouch) {
     await lookAt(page, 5, 8);
-    for (const [label, x, z] of [["じはんき", 5, 7], ["ホームの", 6, 10]]) {
+    for (const [label, x, z, kind] of [["じはんき", 5, 7, "feet"], ["ホームの", 6, 10, "edge"], ["じどうかいさつ", 5, 8, "both"], ["かいだん", 9, 7, "up"]]) {
       await part(label);
       const p = await pointAt(page, options, x, z);
       await page.mouse.move(p.x, p.y);
       await page.waitForTimeout(300);
-      check(`${name}: ${label}のプレビューに正面の矢印`, await page.evaluate(() => window.game.preview.arrow.visible && window.game.preview.arrow.count === 1));
-      await shot(page, `${name}-41-arrow-${x}`);
+      const mark = await page.evaluate(() => [window.game.preview.marks.kind, window.game.preview.marks.list.length]);
+      check(`${name}: ${label}のプレビューに、床の目じるし（${kind}）`, mark[0] === kind && mark[1] >= 1, mark.join());
+      await shot(page, `${name}-41-mark-${kind}`);
     }
   }
   // 線路の両がわを、まとめて置く
   await part("ホームの");
   check(`${name}: ホームの はし は「じどう」`, (await guide()).auto);
   let arrows = 0;
-  await dragCells(page, options, [4, 10], [11, 14], async () => { arrows = await page.evaluate(() => window.game.preview.arrow.count); await shot(page, `${name}-42-edge-auto`); });
+  await dragCells(page, options, [4, 10], [11, 14], async () => { arrows = await page.evaluate(() => window.game.preview.marks.list.length); await shot(page, `${name}-42-edge-auto`); });
   const rots = () => page.evaluate(() => [10, 14].map((z) => Array.from({ length: 8 }, (_, i) => window.game.map.floorAt(0, 4 + i, z)?.rot).join("")).join("/"));
   check(`${name}: まとめて置いた ホームの はし が、どちらも線路を向く`, arrows === 16 && (await rots()) === "00000000/22222222", `${arrows} ${await rots()}`);
   await press(page, options, "#undoBtn");
@@ -411,13 +420,14 @@ async function eraseFlow(page, options) {
 }
 
 /** 電車がホームやほかの部品にめりこんでいないか。車体とドアの端から、線路の幅（中心から 1.5m）までのすき間を返す。 */
-const trainGap = (page) => page.evaluate(() => {
+const trainGap = (page) => page.evaluate(async () => {
+  const { Box3 } = await import("three"), g = window.game;
   let half = 0;
-  for (const { root } of window.game.view.trains.values()) {
-    const [body, doors] = root.children;
-    for (const m of [body, doors]) m.geometry.computeBoundingBox();
-    doors.computeBoundingBox();
-    half = Math.max(half, body.geometry.boundingBox.max.z, -body.geometry.boundingBox.min.z, doors.boundingBox.max.z, -doors.boundingBox.min.z);
+  for (const t of g.sim.trains.trains) {
+    const { root } = [...g.view.trains.values()].find((v) => v.spec === t.spec);
+    root.traverse((o) => o.isInstancedMesh && o.computeBoundingBox());
+    const box = new Box3().setFromObject(root), z = g.grid.worldZ(t.z);
+    half = Math.max(half, box.max.z - z, z - box.min.z);
   }
   return 1.5 - half;
 });
@@ -497,13 +507,214 @@ async function questFlow(page, options, result) {
   check(`${name}: 接客カードのはみ出しなし`, !cards.length, result.questCards.join(" / "));
 }
 
+/** 図鑑・ラッシュ・パーツの しゅるい・かぎ・車両の切りかえ。 */
+async function learnFlow(page, options, result) {
+  const { name } = options, cards = [];
+  const card = async (file) => { await page.waitForTimeout(400); await shot(page, `${name}-${file}`); cards.push(...(await cardProblems(page)).map((p) => `${file} ${p}`)); };
+  const info = () => page.evaluate(() => { const g = window.game; return { coins: g.progress.coins, smiles: g.progress.smiles, count: g.book.count, rushes: g.progress.rushes, offer: !document.getElementById("rushBtn").hidden, modal: g.ui.modalOpen }; });
+  const menu = async (label) => { await press(page, options, "#menuBtn"); await page.waitForTimeout(300); await press(page, options, `#card button:has-text("${label}")`); };
+  const answer = async (wrong = false) => {
+    const q = await page.evaluate(() => window.game.sim.rush.open().quest);
+    if (q.input === "coins") { let n = q.answer; for (const c of [100, 50, 10]) for (; n >= c; n -= c) await press(page, options, `.supply [data-coin="${c}"]`); await press(page, options, "#giveCoins"); }
+    else await press(page, options, `[data-option="${wrong ? (q.answer + 1) % q.options.length : q.answer}"]`);
+    return q;
+  };
+  // お客さんの支払いがまざらないように、駅の時間だけ止める
+  await page.evaluate(() => { const g = window.game; for (const c of "山川田日月火水木金") g.sim.learn(c); g.progress.rushes = 0; g.dayEnding = true; g.sim.rush.start(); });
+  await hideHud(page, true);
+  await page.waitForTimeout(600);
+  const start = await info();
+  check(`${name}: ラッシュは画面のはしのボタンだけ。勝手に開かない`, start.offer && !start.modal);
+  result.layout.push(...(await layoutProblems(page)));
+  await shot(page, `${name}-50-rush-button`);
+  await page.evaluate(() => { window.game.dayEnding = false; });
+  await press(page, options, "#rushBtn");
+  await page.evaluate(() => { window.game.dayEnding = true; });
+  const kinds = [];
+  for (let i = 0; i < 3; i++) {
+    await card(`51-rush-${i + 1}`);
+    if (i === 0) { await answer(true); check(`${name}: ラッシュで まちがえても、ヒントだけ`, await page.isVisible("#card .hint")); }
+    kinds.push((await answer()).kind);
+    await page.waitForTimeout(300);
+    if (i < 2) await modalButton(page, options, "つぎの もんだいへ");
+  }
+  await card("52-rush-clear");
+  let now = await info();
+  check(`${name}: 時計 → おつり → 漢字の3問で、+60コイン・えがお+5（10字めの +100 も入る）`, kinds.join() === "clock,change,kanji" && now.coins === start.coins + 160 && now.smiles === start.smiles + 5 && now.count === 10, JSON.stringify([kinds, start, now]));
+  await modalButton(page, options, "やったー");
+  await page.waitForSelector('#card:has-text("10じ")');
+  await card("53-kanji-bonus");
+  await modalButton(page, options, "やったー");
+  check(`${name}: クリアすると、ラッシュのボタンは消える`, !(await info()).offer);
+
+  // とちゅうで「あとで」
+  await page.evaluate(() => { const g = window.game; g.dayEnding = false; g.sim.rush.start(); });
+  await press(page, options, "#rushBtn");
+  await page.evaluate(() => { window.game.dayEnding = true; });
+  const left = await info();
+  await answer();
+  await page.waitForTimeout(300);
+  await modalButton(page, options, "あとで");
+  await page.waitForTimeout(200);
+  now = await info();
+  check(`${name}: とちゅうで「あとで」なら、ごほうびなしで駅にもどる`, !now.modal && now.coins === left.coins && now.smiles === left.smiles && (await page.evaluate(() => window.game.running)), JSON.stringify([left, now]));
+
+  // 図鑑
+  await menu("かんじずかん");
+  await card("54-kanji-book");
+  check(`${name}: 図鑑は80字。あつめた10字だけ色がつく`, (await page.locator(".kanjiGrid button").count()) === 80 && (await page.locator(".kanjiGrid .got").count()) === 10);
+  await press(page, options, '.kanjiGrid button:has-text("山")');
+  const known = await page.textContent(".kanjiDetail");
+  await card("55-kanji-detail");
+  await press(page, options, ".kanjiGrid button:not(.got) >> nth=-1");
+  const unknown = await page.textContent(".kanjiDetail");
+  check(`${name}: あつめた字は読みと例文、まだの字はないしょ`, known.includes("やま") && unknown.includes("まだ") && !unknown.includes("やま"), `${known} / ${unknown}`);
+  await modalButton(page, options, "とじる");
+
+  // 車両の切りかえ
+  await menu("でんしゃを かえる");
+  await card("56-trains");
+  check(`${name}: 4つの路線の車両がならび、まだの路線は えらべない`, (await page.locator(".trainList section").count()) === 4 && (await page.locator(".trainList button").count()) === 9 && (await page.locator(".trainList button:disabled").count()) === 4);
+  const other = await page.evaluate(() => { const { fleet } = window.game, now = fleet.current("rail_jr").id; return fleet.of("rail_jr").find((t) => t.id !== now); });
+  await press(page, options, `.trainList button:has-text("${other.name}")`);
+  await page.waitForTimeout(200);
+  await modalButton(page, options, "とじる");
+  await page.evaluate(() => { const g = window.game; g.dayEnding = false; g.sim.trains.trains[0].wait = 0; });
+  await page.waitForFunction((id) => window.game.sim.trains.trains.some((t) => t.line === "rail_jr" && t.phase === "stopped" && t.spec.id === id), other.id, { timeout: 40000 });
+  await shot(page, `${name}-57-train-changed`);
+  check(`${name}: えらんだ電車が駅に来る`, await page.evaluate((id) => [...window.game.view.trains.values()].some((v) => v.spec.id === id), other.id), other.id);
+
+  // パーツの しゅるい と かぎ
+  await press(page, options, '#modes [data-mode="place"]');
+  const shown = () => page.evaluate(() => [...document.querySelectorAll("#cards .part")].filter((b) => !b.hidden).length);
+  const counts = [];
+  for (const g of ["rail", "build", "all"]) { await press(page, options, `#groups [data-group="${g}"]`); await page.waitForTimeout(150); counts.push(await shown()); if (g === "rail") { await page.waitForTimeout(400); await shot(page, `${name}-58-group-rail`); } }
+  check(`${name}: 「せんろ」「たてもの」「ぜんぶ」で、ならぶパーツがかわる`, counts[0] === 5 && counts[0] + counts[1] === counts[2] && counts[2] === 17, counts.join());
+  result.layout.push(...(await layoutProblems(page)));
+  await press(page, options, '#cards .part:has-text("LRTの")');
+  const before = (await stateOf(page)).rows;
+  await tapCell(page, options, 9, 12);
+  let s = await stateOf(page);
+  check(`${name}: まだの線路は、わけを言って置かない`, s.rows === before && s.toast.includes("じょやく"), s.toast);
+  await press(page, options, '#floors [data-view="2"]');
+  s = await stateOf(page);
+  check(`${name}: まだの 3F は、わけを言って切りかえない`, s.toast.includes("3F") && (await page.evaluate(() => window.game.viewMode)) === "all", s.toast);
+  await press(page, options, '#modes [data-mode="look"]');
+
+  // ひきつぎで、図鑑と車両ももどる
+  const code = await exportCode(page, options);
+  await page.evaluate(() => { const g = window.game; g.fleet.choose("rail_jr", g.fleet.of("rail_jr")[0].id); for (const c of "一二三四五六七八") g.sim.learn(c); g.save(); });
+  await importCode(page, options, code);
+  const back = await page.evaluate(() => [window.game.book.count, window.game.fleet.current("rail_jr").id]);
+  check(`${name}: ひきつぎで、図鑑とえらんだ車両ももどる`, back[0] >= 10 && back[0] < 18 && back[1] === other.id, back.join());
+  await press(page, options, "#startBtn");
+  result.newCards = [...new Set(cards)];
+  check(`${name}: 新しいカードのはみ出しなし`, !cards.length, result.newCards.join(" / "));
+}
+
+/** 検証モードで、4つの路線・3F・階の切りかえ・かんしょう・夜景。 */
+async function linesFlow(page, options, result) {
+  const { name } = options;
+  await hideHud(page, false);
+  await press(page, options, "#testBtn");
+  await hideHud(page, true);
+  await page.evaluate(() => { const { progress } = window.game; progress.addSmiles(200 - progress.smiles); });
+  await page.waitForSelector("#card .unlocks");
+  await page.waitForTimeout(400);
+  await shot(page, `${name}-60-unlocks`);
+  await modalButton(page, options, "やったー");
+  await page.waitForFunction(() => window.game.grid.width === 40); // お知らせを閉じたあとに広がる
+  await fillStation(page);
+  // 4つの路線のどれにも電車が来る（待つあいだは1日の本数を数えない。4本そろうと終電になるため）
+  await page.evaluate(() => { window.cameBy = new Set(); window.game.progress.trains = 0; window.game.progress.countTrain = () => {}; });
+  await page.waitForFunction(() => {
+    const g = window.game, { trains } = g.sim.trains;
+    for (const t of trains) if (t.phase === "stopped") window.cameBy.add(t.line);
+    return window.cameBy.size === 4 && trains.filter((t) => t.phase === "stopped").length >= 2;
+  }, null, { timeout: 45000 }).catch(async () => {
+    await shot(page, `${name}-stuck`);
+    throw new Error("電車がそろわない " + await page.evaluate(() => { const g = window.game; return JSON.stringify([[...window.cameBy], g.ui.modalOpen, g.running, g.dayEnding, g.progress.trains, g.progress.testMode, g.sim.trains.trains.map((t) => [t.line, t.phase, t.wait])]); }));
+  });
+  check(`${name}: JR・とうぶ・LRT・しんかんせんの、どの線路にも電車が来る`, true);
+  await page.evaluate(() => { delete window.game.progress.countTrain; });
+  const gap = await trainGap(page);
+  check(`${name}: 4つの路線の電車が、どれも線路の幅に収まる`, gap > 0.01 && gap < 0.2, gap.toFixed(3));
+  await page.evaluate(() => { window.game.home(); window.game.dayEnding = true; });
+  await page.waitForTimeout(600);
+  await shot(page, `${name}-61-lines`);
+  result.big = await measure(page, 2);
+  checkCalls(name, result, "big");
+
+  // 階の切りかえ：上の階は見えず、タップは えらんだ階だけに当たる
+  const seen = {};
+  for (const v of ["0", "1", "2", "all"]) {
+    await press(page, options, `#floors [data-view="${v}"]`);
+    await page.waitForTimeout(300);
+    await shot(page, `${name}-62-floor-${v}`);
+    seen[v] = await page.evaluate(async () => {
+      const { Raycaster, Vector2 } = await import("three"), g = window.game, hits = new Set(), ray = new Raycaster();
+      for (let i = 1; i < 16; i++) for (let j = 1; j < 16; j++) {
+        ray.setFromCamera(new Vector2(i / 8 - 1, j / 8 - 1), g.rig.camera);
+        const pl = g.view.pick(ray);
+        if (pl && g.map.part(pl).behavior !== "vertical") hits.add(pl.floor); // 階段とエレベーターは、2つの階にまたがる
+      }
+      return { shown: [0, 1, 2].filter((f) => g.view.levels.get(f).visible), hits: [...hits].sort() };
+    });
+  }
+  const top = (v) => Math.max(...seen[v].shown);
+  check(`${name}: 1F では 2F・3F が、2F では 3F が見えない`, top(0) === 0 && top(1) === 1 && top(2) === 2 && top("all") === 2, JSON.stringify(seen));
+  check(`${name}: タップは、えらんだ階だけに当たる`, ["0", "1", "2"].every((v) => seen[v].hits.join() === v) && seen.all.hits.includes(2), JSON.stringify(seen));
+  await press(page, options, '#modes [data-mode="place"]');
+  await press(page, options, '#cards .part:has-text("しんかんせんの")');
+  await page.waitForTimeout(200);
+  await press(page, options, '#floors [data-view="0"]');
+  await press(page, options, '#cards .part:has-text("JRの")');
+  await press(page, options, '#cards .part:has-text("しんかんせんの")');
+  check(`${name}: しんかんせんの線路をえらぶと、3F の表示になる`, (await page.evaluate(() => window.game.viewMode)) === 2);
+  result.layout.push(...(await layoutProblems(page)));
+  await press(page, options, '#floors [data-view="all"]');
+  await press(page, options, '#modes [data-mode="look"]');
+
+  // かんしょう：カメラが動きつづけ、タップでもとの見え方へ
+  await page.evaluate(() => { window.game.dayEnding = false; });
+  const eye = () => page.evaluate(() => window.game.rig.camera.position.toArray());
+  const far = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  for (const [kind, label] of [["orbit", "ぐるっと"], ["chase", "おいかける"]]) {
+    await page.evaluate(() => window.game.home());
+    const from = await eye();
+    await press(page, options, "#tourBtn");
+    await page.waitForTimeout(300);
+    if (kind === "orbit") await shot(page, `${name}-63-tour-menu`);
+    await press(page, options, `#card button:has-text("${label}")`);
+    await page.waitForTimeout(1500);
+    const a = await eye();
+    await page.waitForTimeout(2500);
+    const b = await eye(), on = await page.evaluate(() => window.game.rig.tour?.kind), hidden = !(await page.isVisible("#modes"));
+    await shot(page, `${name}-64-${kind}`);
+    if (options.hasTouch) await page.touchscreen.tap(190, 300); else await page.mouse.click(190, 300);
+    await page.waitForTimeout(300);
+    const back = await eye();
+    check(`${name}: かんしょう（${kind}）はカメラが動き、タップでもどる`, on === kind && hidden && far(a, from) > 1 && far(a, b) > 0.3 && far(back, from) < 0.5 && (await page.isVisible("#modes")) && !(await page.evaluate(() => window.game.rig.tour)), JSON.stringify([far(a, from), far(a, b), far(back, from)].map((v) => +v.toFixed(2))));
+  }
+  // 夜景
+  await hideHud(page, false);
+  await press(page, options, "#nightBtn");
+  await page.waitForSelector("#card h2");
+  await hideHud(page, true);
+  await modalButton(page, options, "こうじへ");
+  await page.waitForTimeout(2000);
+  await shot(page, `${name}-65-night-city`);
+  result.bigNight = await measure(page, 2);
+  checkCalls(name, result, "bigNight");
+}
+
 /** 幅1マスの線路だったころのセーブを開く。電車がホームにめりこまず、来つづけること。 */
 async function migrateFlow() {
   const options = VIEWPORTS[0], { context, page } = await open(options);
   await press(page, options, "#startBtn");
   await page.evaluate(() => {
     const g = window.game, data = { version: 1, ...g.snapshot() };
-    data.placements = data.placements.map((r) => (r[0] === "rail_straight" ? [r[0], r[1], r[2], 4, 0, 10] : r));
+    data.placements = data.placements.map((r) => (r[0] === "rail_jr" ? ["rail_straight", r[1], r[2], 4, 0, 10] : r));
     for (let x = 1; x <= 20; x++) data.placements.push(["platform_edge", 0, x, 3, 0, 10]); // 線路の両側にホーム
     g.store.locked = true;
     localStorage.setItem("station-diorama-3d/save", JSON.stringify(data));
@@ -515,9 +726,9 @@ async function migrateFlow() {
   await page.waitForTimeout(1500);
   const r = await page.evaluate(() => {
     const g = window.game, t = g.sim.trains.trains;
-    return { trains: t.length, doors: t[0].doors.length, edges: [...g.map.placements.values()].filter((p) => p.part === "platform_edge").length, saved: JSON.parse(localStorage.getItem("station-diorama-3d/save")).version, backup: !!localStorage.getItem("station-diorama-3d/save-v1") };
+    return { line: t[0].line, trains: t.length, doors: t[0].doors.length, edges: [...g.map.placements.values()].filter((p) => p.part === "platform_edge").length, saved: JSON.parse(localStorage.getItem("station-diorama-3d/save")).version, backup: !!localStorage.getItem("station-diorama-3d/save-v1") };
   });
-  check("古いセーブ: 線路が幅3マスになり、両側のホームも残る", r.trains === 1 && r.doors === 8 && r.edges === 40 && r.saved === 2 && r.backup, JSON.stringify(r));
+  check("古いセーブ: 線路が幅3マスの JR になり、両側のホームも残る", r.line === "rail_jr" && r.trains === 1 && r.doors === 8 && r.edges === 40 && r.saved === 2 && r.backup, JSON.stringify(r));
   await hideHud(page, true);
   await shot(page, "common-migrated");
   await context.close();
@@ -665,20 +876,25 @@ async function areaFlow(page, options, result) {
   await hideHud(page, false);
 }
 
-const checkCalls = (name, result, key) => check(`${name}: ドローコール 100 以下（${key}）`, result[key].callsMax <= 100, `平均 ${result[key].calls} / 最大 ${result[key].callsMax}`);
+/** 描画の回数。はじめの駅は 60、いちばん大きな駅と街は 120 まで。 */
+const checkCalls = (name, result, key, max = key === "big" || key === "bigNight" ? 120 : 60) => check(`${name}: ドローコール ${max} 以下（${key}）`, result[key].callsMax <= max, `平均 ${result[key].calls} / 最大 ${result[key].callsMax}`);
 
-/** 全種類のパーツを 2つの階に置いた、線路 3本の大きな駅（40x28 に広がってから使う）。 */
+/** 全種類のパーツを 3つの階に置いた、4つの路線の大きな駅（40x28 に広がってから使う）。 */
 async function fillStation(page) {
   await page.evaluate(() => {
     const g = window.game, add = (id, f, x, z, rot = 0) => g.map.add(id, f, x, z, rot, 0);
-    for (const z of [12, 20]) {
-      for (let x = 0; x < 40; x += 4) add("rail_straight", 0, x, z - 2);
-      for (let x = 1; x < 39; x++) { add("platform_edge", 0, x, z + 1, 2); for (let d = 2; d < 5; d++) add("floor_normal", 0, x, z + d); }
+    for (const [id, z] of [["rail_tobu", 11], ["rail_lrt", 19]]) {
+      for (let x = 0; x < 40; x += 4) add(id, 0, x, z);
+      for (let x = 1; x < 39; x++) { add("platform_edge", 0, x, z + 3, 2); for (let d = 4; d < 7; d++) add("floor_normal", 0, x, z + d); }
     }
     for (let x = 24; x < 40; x++) for (let z = 5; z < 27; z++) add("floor_normal", 1, x, z);
     for (let x = 0; x < 24; x++) for (let z = 15; z < 27; z++) add("floor_normal", 1, x, z);
-    add("elevator_std", 0, 16, 7, 2); add("elevator_std", 0, 30, 15, 0); add("elevator_std", 0, 30, 23, 0); add("stairs_std", 0, 8, 14, 1);
-    for (const [f, z] of [[0, 14], [0, 22], [1, 22], [1, 11]]) for (let x = 24; x < 38; x += 3) {
+    add("elevator_std", 0, 16, 7, 2); add("elevator_std", 0, 30, 15, 0); add("elevator_std", 0, 30, 23, 0); add("stairs_std", 0, 8, 15, 1);
+    // 3F：しんかんせん
+    for (let x = 0; x < 40; x += 4) add("rail_shinkansen", 2, x, 9);
+    for (let x = 2; x < 38; x++) { add("platform_edge", 2, x, 12, 2); for (let z = 13; z < 18; z++) add("floor_normal", 2, x, z); add("fence_rail", 2, x, 17); }
+    add("stairs_std", 1, 24, 13, 1);
+    for (const [f, z] of [[0, 15], [0, 23], [1, 22], [1, 11], [2, 15]]) for (let x = 24; x < 38; x += 3) {
       add(["vending_machine", "ticket_machine", "station_sign", "bench_std", "vending_machine"][(x / 3) % 5 | 0], f, x, z);
     }
     for (let x = 24; x < 40; x++) add("fence_rail", 1, x, 26);
@@ -686,10 +902,10 @@ async function fillStation(page) {
     add("station_exit", 1, 32, 25);
     for (const z of [25, 26]) for (const x of [10, 11]) add("floor_normal", 0, x, z);
     add("station_exit", 0, 10, 26);
-    add("kiosk_shop", 1, 34, 20); add("soba_shop", 0, 4, 16, 2); add("soba_shop", 1, 4, 20); add("kiosk_shop", 0, 20, 24, 2);
+    add("kiosk_shop", 1, 34, 20); add("soba_shop", 0, 4, 16, 2); add("soba_shop", 1, 4, 20); add("kiosk_shop", 0, 20, 24, 2); add("kiosk_shop", 2, 8, 15);
     g.mapChanged();
     g.sim.update(0.01);
-    for (const t of g.sim.trains.trains) t.wait = 0; // 3本がいっしょに来る、いちばん重い場面
+    for (const t of g.sim.trains.trains) t.wait = 0; // 4本がいっしょに来る、いちばん重い場面
   });
 }
 
@@ -833,7 +1049,17 @@ try {
     await areaFlow(page, options, result);
     const code = await exportCode(page, options), rows = (await stateOf(page)).rows;
     await importCode(page, options, code);
-    check(`${options.name}: 広がった駅も、ひきつぎで同じ広さに戻る`, (await page.evaluate(() => window.game.grid.width === 40 && window.game.map.railRows().length === 3)) && (await stateOf(page)).rows === rows);
+    check(`${options.name}: 広がった駅も、ひきつぎで同じ広さに戻る`, (await page.evaluate(() => window.game.grid.width === 40 && window.game.map.railRows().length === 4)) && (await stateOf(page)).rows === rows);
+    await context.close();
+  }
+
+  for (const options of VIEWPORTS.filter((v) => wants(`${v.name}-new`))) {
+    const { context, page } = await open(options);
+    const result = (report.viewports[`${options.name}-new`] = { layout: [] });
+    await press(page, options, "#startBtn");
+    await page.waitForTimeout(500);
+    await learnFlow(page, options, result);
+    await linesFlow(page, options, result);
     await context.close();
   }
 
@@ -846,6 +1072,7 @@ try {
     await page.evaluate(() => window.game.progress.addSmiles(200));
     await page.waitForSelector("#card h2");
     await modalButton(page, options, "やったー");
+    await page.waitForFunction(() => window.game.grid.width === 40);
     await fillStation(page);
     await page.waitForTimeout(3000);
     result.big = await measure(page, 4);
@@ -870,14 +1097,16 @@ try {
     check("manifest とアイコンが読める", icons.every((s) => s === 200), icons.join(","));
     await context.close();
   }
+} catch (e) {
+  check("とちゅうで止まらない", false, e.stack);
 } finally {
   await browser.close();
   server.kill();
 }
 
-for (const [name, v] of Object.entries(report.viewports)) check(`${name}: ボタンのはみ出し・重なりなし`, !v.layout.length, [...new Set(v.layout)].join(" / "));
+for (const [name, v] of Object.entries(report.viewports)) check(`${name}: ボタンのはみ出し・重なりなし`, !v.layout?.length, [...new Set(v.layout)].join(" / "));
 check("JSエラー 0件", !report.jsErrors.length, report.jsErrors.join(" / "));
 check("HTTPエラー 0件", !report.httpErrors.length, report.httpErrors.join(" / "));
-await writeFile(new URL(`report${only.map((n) => `-${n}`).join("")}.json`, shots), JSON.stringify(report, null, 2));
+await writeFile(reportFile, JSON.stringify(report, null, 2));
 console.log(JSON.stringify(report, null, 2));
 process.exitCode = report.checks.every((c) => c.ok) ? 0 : 1;

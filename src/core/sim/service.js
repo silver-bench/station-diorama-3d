@@ -5,8 +5,8 @@ import { QUEST_KINDS, createQuest, judgeQuest } from "./quests.js";
  * 出る時期は時間ではなく「その日の電車がどこまで進んだか」で決めるので、路線が多くて1日が短くても回数は変わらない。
  */
 export class ServiceSystem {
-  constructor({ passengers, trains, progress, nav, bus, config, random = Math.random }) {
-    Object.assign(this, { passengers, trains, progress, nav, bus, random });
+  constructor({ passengers, trains, progress, nav, book, bus, config, random = Math.random }) {
+    Object.assign(this, { passengers, trains, progress, nav, book, bus, random });
     this.cfg = config.service;
     this.trainCfg = config.train;
     this.perDay = config.day.trainsPerDay;
@@ -67,11 +67,11 @@ export class ServiceSystem {
     const { kind } = p.quest;
     const level = Math.floor((this.progress.helpedTotal[kind] ?? 0) / this.cfg.levelEvery);
     // エレベーターは待たせている間に置けるので、この種類だけは開くたびに作る。
-    if (!p.quest.data || kind === "access") p.quest.data = createQuest(kind, this.random, level, { floor: p.cell.f, hasElevator: this.hasElevator });
+    if (!p.quest.data || kind === "access") p.quest.data = createQuest(kind, this.random, level, { floor: p.cell.f, hasElevator: this.hasElevator, book: this.book });
     return p.quest.data;
   }
 
-  /** 答える。正解なら報酬を足して { ok: true, coins, smiles, needsElevator } を返す。まちがいは { ok: false, hint }。 */
+  /** 答える。正解なら報酬を足して { ok: true, coins, smiles, needsElevator, char } を返す（char は漢字の問題の字）。まちがいは { ok: false, hint }。 */
   answer(p, value) {
     if (!p.quest?.data) return { ok: false, hint: "" };
     const quest = p.quest.data, result = judgeQuest(quest, value);
@@ -82,7 +82,7 @@ export class ServiceSystem {
     const needsElevator = quest.kind === "access" && !this.hasElevator;
     if (needsElevator) this.progress.goal = "elevator";
     this.passengers.thank(p, smiles, coins);
-    return { ok: true, coins, smiles, needsElevator };
+    return { ok: true, coins, smiles, needsElevator, char: quest.char ?? null };
   }
 
   /** 「エレベーターを おく」という目標がかなったか、駅が変わるたびに調べる。 */

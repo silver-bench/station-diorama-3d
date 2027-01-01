@@ -11,6 +11,8 @@ export class StationMap {
     this.placements = new Map();
     this.nextId = 1;
     this.version = 0;
+    /** いま使える、いちばん上の階。昇進で変わるので、Simulation が登録する。 */
+    this.openTop = () => grid.freeTop;
     this.rebuild();
   }
 
@@ -63,7 +65,7 @@ export class StationMap {
     // 長さ（7番目）は、短く置いた線路にだけ付く。
     const def = this.catalog.get(part);
     if (len !== undefined && !(def.behavior === "rail" && Number.isInteger(len) && len >= 1 && len < def.size[0])) return null;
-    return { part, floor, x, z, rot, len, paid: Number.isFinite(paid) && paid > 0 ? Math.floor(paid) : 0 };
+    return { part: def.id, floor, x, z, rot, len, paid: Number.isFinite(paid) && paid > 0 ? Math.floor(paid) : 0 };
   }
 
   serialize() {
@@ -71,32 +73,39 @@ export class StationMap {
   }
 
   insert(part, floor, x, z, rot, paid, len) {
-    const pl = { id: this.nextId++, part, floor, x, z, rot, paid, ...(len ? { len } : {}) };
+    const pl = { id: this.nextId++, part: this.catalog.get(part).id, floor, x, z, rot, paid, ...(len ? { len } : {}) };
     this.placements.set(pl.id, pl);
     return pl;
   }
 
   // ---- 広さ ----
 
-  /** 線路のパーツと、中心の行から線路の端の行までのマス数（幅3マスなら 1）。 */
-  get rail() { return this.catalog.parts.find((p) => p.behavior === "rail"); }
+  /** 線路の代表（4系統とも同じ大きさ）と、中心の行から線路の端の行までのマス数（幅3マスなら 1）。 */
+  get rail() { return this.catalog.rails[0]; }
   get railHalf() { return (this.rail.size[1] - 1) / 2; }
 
   /** 横向きの線路の、中心の行。 */
   railCenter(pl) { return pl.z + this.railHalf; }
 
-  /** 端から端まで横向きの線路がつながったところ [{ f, z }]。z は中心の行。電車はここを走る。 */
-  railRows() {
+  /** 端から端まで横向きの線路がつながったところ [{ f, z, line }]。z は中心の行、line は線路の id。電車はここを走る。 */
+  railRows() { return this.fullRows().filter((r) => r.line); }
+
+  /** 端から端までつながっているが、ちがう路線の線路がまざっていて電車が来ないところ。 */
+  mixedRows() { return this.fullRows().filter((r) => !r.line); }
+
+  fullRows() {
     const { grid } = this, rows = [];
     for (const f of grid.levels) {
       for (let z = 0; z < grid.depth; z++) {
+        const lines = new Set();
         let full = true;
         for (let x = 0; x < grid.width && full; x++) {
           const pl = this.floorAt(f, x, z);
           // たて向きの線路と、1マスでもずれてつながった線路は走れない。
           full = !!pl && this.part(pl).behavior === "rail" && pl.rot % 2 === 0 && pl.z === z;
+          if (full) lines.add(pl.part);
         }
-        if (full) rows.push({ f, z: z + this.railHalf });
+        if (full) rows.push({ f, z: z + this.railHalf, line: lines.size === 1 ? [...lines][0] : null });
       }
     }
     return rows;
@@ -112,9 +121,9 @@ export class StationMap {
     const rows = this.railRows();
     grid.resize({ width: Math.max(width, grid.width), depth: Math.max(depth, grid.depth) });
     const { rail } = this;
-    for (const { f, z } of rows) {
+    for (const { f, z, line } of rows) {
       const cells = Array.from({ length: grid.width - old }, (_, i) => ({ x: old + i, z: z - this.railHalf }));
-      for (const s of this.railSegments(cells, 0, rail.size[0])) this.insert(rail.id, f, s.x, s.z, 0, 0, s.len === rail.size[0] ? undefined : s.len);
+      for (const s of this.railSegments(cells, 0, rail.size[0])) this.insert(line, f, s.x, s.z, 0, 0, s.len === rail.size[0] ? undefined : s.len);
     }
     this.rebuild();
     return true;
@@ -156,11 +165,14 @@ export class StationMap {
     return Array.from({ length: part.span ?? 1 }, (_, i) => floor + i);
   }
 
-  /** 編集中の階を、パーツを置ける階に直す（例：2F で階段を選んだら 1F から置く）。 */
+  /** 編集中の階を、パーツを置ける階に直す（例：いちばん上の階で階段を選んだら、1つ下の階から置く）。 */
   normalizeFloor(part, floor) {
     if (part.span === "all") return this.grid.base;
-    return Math.max(this.grid.base, Math.min(floor, this.grid.top - (part.span ?? 1) + 1));
+    return Math.max(this.grid.base, Math.min(floor, Math.max(this.openTop(), floor) - (part.span ?? 1) + 1));
   }
+
+  /** 何かが置いてある、いちばん上の階。 */
+  get usedTop() { return Math.max(this.grid.base, ...[...this.placements.values()].map((pl) => pl.floor)); }
 
   floorAt(f, x, z) { return this.valid(f, x, z) ? this.floorSlot[this.grid.index(f, x, z)] : null; }
   objectAt(f, x, z) { return this.valid(f, x, z) ? this.objectSlot[this.grid.index(f, x, z)] : null; }
@@ -212,7 +224,7 @@ export class StationMap {
           if (base) {
             if (part.behavior !== "walkable") return no("floorInWay");
             if (this.part(base).behavior !== "walkable") return no("railInWay");
-            if (base.part === partId && base.rot === rot) return no("same");
+            if (base.part === part.id && base.rot === rot) return no("same");
             replaces.add(base);
           }
         } else {

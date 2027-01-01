@@ -68,19 +68,12 @@ function change(random, level) {
 
 // ---- 3. かんじの かんばん ----
 
-const SIGNS = [
-  { ask: (w) => `「${w}」の かんばんは どっち？`, words: [["でぐち", "出口", "「でる」の かんじは、やまが 2つ かさなった みたいな かたちだよ。"], ["いりぐち", "入口", "「はいる」の かんじは、「ひと」に にた かたちだよ。"]] },
-  { ask: (w) => `「${w}」の ホームへ いく かんばんは どっち？`, words: [["うえ", "上", "よこの せんの うえに、ぼうが たって いるよ。"], ["した", "下", "よこの せんの したに、ぼうが のびて いるよ。"]] },
-  { ask: (w) => `「${w}」へ いきたいな。かんばんは どっち？`, words: [["みぎ", "右", "したに「くち」が かくれて いるよ。"], ["ひだり", "左", "したに カタカナの「エ」が かくれて いるよ。"]] },
-  { ask: (w) => `「${w}」ばんせんの かんばんは どれ？`, words: [["いち", "一", "よこの せんが 1ぽんだよ。"], ["に", "二", "よこの せんが 2ほんだよ。"], ["さん", "三", "よこの せんが 3ぼんだよ。"]] },
-  { ask: (w) => `「${w}」と かいて あるのは どっち？`, words: [["くるま", "車", "タイヤが 2つ ついた くるまを うえから みた かたちだよ。"], ["やすみ", "休", "ひとが「き」の そばで やすんで いるよ。"]] },
-  { ask: (w) => `「${w}」と かいて あるのは どっち？`, words: [["おおきい", "大", "ひとが てと あしを ひろげた かたちだよ。"], ["ちいさい", "小", "まんなかの ぼうの りょうがわに、ちいさな てんが あるよ。"]] },
-];
-
-function kanji(random) {
-  const set = pick(SIGNS, random), word = pick(set.words, random);
-  const { options, answer } = choices(word[1], set.words.filter((w) => w !== word).map((w) => w[1]), 3, random);
-  return { text: set.ask(word[0]), input: "choice", sign: true, options, answer, hint: word[2] };
+/** 図鑑（core/kanji.js）の、まだの字から1つ出す。問題は、例文のその字を読みに置きかえて作る。 */
+function kanji(random, level, { book }) {
+  const k = book.next(random, book.lastAsked);
+  book.lastAsked = k.c;
+  const { options, answer } = choices(k.c, shuffle([...k.like], random), 3, random);
+  return { text: `${k.ex.replace(k.c, `「${k.read}」`)}。「${k.read}」の かんじは どれ？`, input: "choice", sign: true, char: k.c, options, answer, hint: k.hint };
 }
 
 // ---- 4. のりおりの にんずう ----
@@ -127,7 +120,7 @@ function access(random, level, { floor = 0, hasElevator = true }) {
 
 const MAKERS = { clock, change, kanji, count, lost, access };
 
-/** level は 0〜3。同じ種類を たすけた回数でむずかしくなる。place は { floor, hasElevator }（access だけが使う）。 */
+/** level は 0〜3。同じ種類を たすけた回数でむずかしくなる。place は { floor, hasElevator }（access が使う）と { book }（kanji が使う）。 */
 export function createQuest(kind, random = Math.random, level = 0, place = {}) {
   return { kind, ...MAKERS[kind](random, Math.max(0, Math.min(MAX_LEVEL, level)), place) };
 }

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "comment": "路線（line は parts_catalog の線路の id）ごとの車両。先頭が、はじめに走る車両。modelPath に .glb を書くと、コードの絵のかわりに使う（規格は CONTEXT.md の §3）。",
+  "trains": [
+    { "id": "jr_utsunomiya", "line": "rail_jr", "name": "うつのみやせん", "shape": "commuter", "colors": { "body": "#e3e9ed", "upper": "#1f9d61", "band": "#ff8a1f", "band2": "#1f9d61", "face": "#1f9d61" }, "sign": "うつのみや", "modelPath": null },
+    { "id": "jr_shonan", "line": "rail_jr", "name": "しょうなんしょく", "shape": "classic", "colors": { "body": "#1c7a4c", "upper": "#1c7a4c", "band": "#f08a24", "band2": "#f08a24", "face": "#f08a24" }, "sign": "こがね", "modelPath": null },
+    { "id": "jr_nikko", "line": "rail_jr", "name": "にっこうせん", "shape": "commuter", "colors": { "body": "#eadfc6", "upper": "#7a3b22", "band": "#8a4a2b", "band2": "#c9a14a", "face": "#7a3b22" }, "sign": "にっこう", "modelPath": null },
+    { "id": "tobu_spacia_x", "line": "rail_tobu", "name": "スペーシア エックス", "shape": "express", "colors": { "body": "#f7f7f3", "upper": "#f7f7f3", "band": "#1e2a38", "band2": "#c8a24a", "face": "#1e2a38" }, "sign": "にっこう", "modelPath": null },
+    { "id": "tobu_commuter", "line": "rail_tobu", "name": "とうぶの ふつうでんしゃ", "shape": "commuter", "colors": { "body": "#e6eaec", "upper": "#8c1d3c", "band": "#8c1d3c", "band2": "#f0b429", "face": "#8c1d3c" }, "sign": "とちぎ", "modelPath": null },
+    { "id": "lrt_hu300", "line": "rail_lrt", "name": "ライトライン", "shape": "tram", "cars": 3, "carLength": 4, "doorOffsets": [0], "colors": { "body": "#ffd400", "upper": "#2b2f33", "band": "#2b2f33", "band2": "#ffffff", "face": "#2b2f33" }, "sign": "はが", "modelPath": null },
+    { "id": "lrt_sky", "line": "rail_lrt", "name": "そらいろ ライトレール", "shape": "tram", "cars": 3, "carLength": 4, "doorOffsets": [0], "colors": { "body": "#58b8ec", "upper": "#ffffff", "band": "#1f5fae", "band2": "#ffffff", "face": "#1d2f45" }, "sign": "えきまえ", "modelPath": null },
+    { "id": "shinkansen_e5", "line": "rail_shinkansen", "name": "はやぶさ（E5）", "shape": "bullet", "cars": 3, "colors": { "body": "#f4f6f5", "upper": "#0f8a5f", "band": "#e0559a", "band2": "#e0559a", "face": "#0f8a5f" }, "sign": "はやぶさ", "modelPath": null },
+    { "id": "shinkansen_e6", "line": "rail_shinkansen", "name": "こまち（E6）", "shape": "bullet", "cars": 3, "colors": { "body": "#f6f5f2", "upper": "#c8102e", "band": "#b9c0c6", "band2": "#b9c0c6", "face": "#c8102e" }, "sign": "こまち", "modelPath": null }
+  ]
+}

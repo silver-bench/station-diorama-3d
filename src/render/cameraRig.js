@@ -4,11 +4,14 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 const { ROTATE, PAN, DOLLY } = THREE.MOUSE;
 const NONE = -1;
 const MAX_DISTANCE = 62;
+const GOAL = new THREE.Vector3(), LOOK = new THREE.Vector3();
 const NEAR = 0.5, NEAR_EYE = 0.1; // 遠くから見るときは near を大きくして、地面のちらつきを防ぐ
 
-/** 神の視点（OrbitControls）と、乗客の目線の 2 つを切り替えるカメラ。 */
+/** 神の視点（OrbitControls）と、乗客の目線と、かんしょうモードを切り替えるカメラ。topLevel は、いま使われているいちばん上の階を返す関数。 */
 export class CameraRig {
-  constructor(canvas, grid, eyeHeight, fog) {
+  constructor(canvas, grid, eyeHeight, fog, topLevel = () => grid.freeTop) {
+    this.topLevel = topLevel;
+    this.tour = null; // かんしょう { kind: "orbit" | "chase", find, t }
     this.fog = fog;
     this.fogRange = [fog.near, fog.far];
     this.canvas = canvas;
@@ -62,9 +65,9 @@ export class CameraRig {
     this.controls.update();
   }
 
-  /** dir の向きから見て、マップの四すみ（1F と 2F）が画面に入る、いちばん近い距離。 */
+  /** dir の向きから見て、マップの四すみ（1F といちばん上の階）が画面に入る、いちばん近い距離。 */
   fitDistance(dir) {
-    const { x0, x1, z0, z1 } = this.bounds, { top } = this.grid;
+    const { x0, x1, z0, z1 } = this.bounds, top = this.topLevel();
     const corners = [];
     for (const x of [x0, x1]) {
       for (const z of [z0, z1]) for (const y of [0, this.grid.floorY(top)]) corners.push(new THREE.Vector3(x, y, z));
@@ -95,8 +98,59 @@ export class CameraRig {
     this.camera.updateProjectionMatrix();
   }
 
+  remember() { this.saved = { pos: this.camera.position.clone(), target: this.controls.target.clone(), fov: this.camera.fov }; }
+
+  // ---- かんしょうモード ----
+
+  /**
+   * kind は "orbit"（ぐるっと おまかせ）か "chase"（電車の おいかけ）。
+   * find は、追いかける相手 { x, y, z, dx, dz }（ワールド座標と進む向き）を返す関数。いなければ null で、その間は ぐるっと回る。
+   */
+  startTour(kind, find = () => null) {
+    if (!this.tour) this.remember();
+    const { controls, camera } = this, d = camera.position.clone().sub(controls.target);
+    this.tour = { kind, find, t: 0, angle: Math.atan2(d.x, d.z), look: controls.target.clone(), following: false };
+    controls.enabled = false;
+  }
+
+  /** もとの見え方にもどす。 */
+  stopTour() {
+    if (!this.tour) return;
+    this.tour = null;
+    this.controls.enabled = true;
+    this.camera.position.copy(this.saved.pos);
+    this.controls.target.copy(this.saved.target);
+    this.controls.update();
+  }
+
+  updateTour(dt) {
+    const { tour, camera } = this, target = tour.kind === "chase" ? tour.find() : null;
+    tour.t += dt;
+    tour.angle += dt * 0.11;
+    if (target) {
+      // 進む向きの、ななめ後ろの上から。駅のほう（手前の左）へ少しよせて、車体の横も見せる。
+      const side = Math.sin(tour.t * 0.16) * 2.5 + 7.5;
+      GOAL.set(target.x - target.dx * 13 - target.dz * side, target.y + 8, target.z - target.dz * 13 + target.dx * side);
+      LOOK.set(target.x + target.dx * 4, target.y + 1.2, target.z + target.dz * 4);
+    } else {
+      // 駅のまわりを、高さと距離をゆっくり変えながら回る。
+      const { x0, x1, z0, z1 } = this.bounds, top = this.grid.floorY(this.topLevel());
+      const size = Math.hypot(x1 - x0, z1 - z0) / 2, wide = Math.max(1, 1.15 / camera.aspect), wave = 0.5 + 0.5 * Math.sin(tour.t * 0.13);
+      const r = size * (1.25 + wave * 0.55) * wide, h = top + 5 + wave * size * 0.75 * wide;
+      LOOK.set((x0 + x1) / 2, top * 0.45, (z0 + z1) / 2);
+      GOAL.set(LOOK.x + Math.sin(tour.angle) * r, h, LOOK.z + Math.cos(tour.angle) * r);
+    }
+    // 相手が替わったときだけゆっくり移り、ついていく間は離れない。
+    if (!!target !== tour.following) { tour.following = !!target; tour.ease = 0; }
+    tour.ease = Math.min(1, (tour.ease ?? 0) + dt / 2.5);
+    const k = 1 - Math.exp(-dt * (1.2 + tour.ease * (target ? 5 : 1.5)));
+    camera.position.lerp(GOAL, k);
+    tour.look.lerp(LOOK, k);
+    camera.lookAt(tour.look);
+  }
+
   enterEye(p) {
-    if (!this.subject) this.saved = { pos: this.camera.position.clone(), target: this.controls.target.clone(), fov: this.camera.fov };
+    if (!this.subject) this.remember();
     this.subject = p;
     this.yaw = p.heading;
     this.controls.enabled = false;
@@ -122,10 +176,12 @@ export class CameraRig {
 
   update(dt) {
     const p = this.subject;
+    if (this.tour) this.updateTour(dt);
     // 遠くから見るときは、駅がかすまないように霧も遠ざける。
-    const back = !p ? Math.max(0, this.camera.position.distanceTo(this.controls.target) - 45) : 0;
+    const back = !p ? Math.max(0, this.camera.position.distanceTo(this.tour?.look ?? this.controls.target) - 45) : 0;
     this.fog.near = this.fogRange[0] + back;
     this.fog.far = this.fogRange[1] + back;
+    if (this.tour) return;
     if (p) {
       const diff = Math.atan2(Math.sin(p.heading - this.yaw), Math.cos(p.heading - this.yaw));
       this.yaw += diff * Math.min(1, dt * 4);

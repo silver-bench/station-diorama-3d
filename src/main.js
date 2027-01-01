@@ -5,9 +5,12 @@ import { AudioPlayer } from "./audio/audio.js";
 import { EventBus } from "./core/events.js";
 import { createReportJudge, MOODS, REPORT_MAX } from "./core/advisor/reportJudge.js";
 import { Daily } from "./core/daily.js";
+import { Fleet } from "./core/fleet.js";
+import { KanjiBook } from "./core/kanji.js";
 import { SaveStore, VERSION, restoreMap } from "./core/save.js";
 import { decodeSave, encodeSave } from "./core/transfer.js";
 import { CameraRig } from "./render/cameraRig.js";
+import { FacingGuide } from "./render/facingGuide.js";
 import { PartLibrary } from "./render/partLibrary.js";
 import { PlacementPreview, StationView } from "./render/stationView.js";
 import { World } from "./render/world.js";
@@ -16,7 +19,7 @@ import { QUEST_KINDS } from "./core/sim/quests.js";
 import { Simulation } from "./core/sim/simulation.js";
 import { DebugHud } from "./ui/debugHud.js";
 import { PointerInput, hitLevel } from "./ui/input.js";
-import { QUESTS, REASONS } from "./ui/texts.js";
+import { QUESTS, REASONS, UNLOCKS } from "./ui/texts.js";
 import { UI } from "./ui/ui.js";
 import { Catalog } from "./core/world/catalog.js";
 import { Grid, footprint } from "./core/world/grid.js";
@@ -33,9 +36,11 @@ function safeStorage() {
 }
 
 class Game {
-  constructor({ catalogJson, preset, lines }) {
+  constructor({ catalogJson, preset, lines, trainsJson, kanjiJson }) {
     this.preset = preset;
     this.catalog = new Catalog(catalogJson);
+    this.fleet = new Fleet(trainsJson, this.catalog.rails.map((p) => p.id), CONFIG.train);
+    this.book = new KanjiBook(kanjiJson, CONFIG);
     this.bus = new EventBus();
     this.store = new SaveStore(safeStorage());
     this.audio = new AudioPlayer();
@@ -61,12 +66,14 @@ class Game {
     if (saved) {
       this.progress.load(saved.progress ?? {});
       this.daily.load(saved.daily);
+      this.book.load(saved.kanji);
+      this.fleet.load(saved.trains);
       if (saved.version < VERSION) this.store.backup();
       this.migrated = restoreMap(this.map, this.progress, saved);
     } else this.map.loadPreset(this.preset);
     this.audio.setMuted(!!saved?.muted);
 
-    this.sim = new Simulation({ map: this.map, progress: this.progress, bus: this.bus, config: CONFIG });
+    this.sim = new Simulation({ map: this.map, progress: this.progress, bus: this.bus, config: CONFIG, fleet: this.fleet, book: this.book });
     this.builder = new Builder({ map: this.map, progress: this.progress });
     const canvas = document.getElementById("view");
     const maxArea = CONFIG.ranks.at(-1).area;
@@ -77,8 +84,10 @@ class Game {
     this.library = new PartLibrary(this.catalog, CONFIG);
     await this.library.load();
     const icons = this.library.makeIcons(renderer);
+    this.trainIcons = this.library.makeTrainIcons(renderer, this.fleet.trains);
+    this.guide = new FacingGuide(renderer, this.library, document.getElementById("facingView"));
 
-    this.rig = new CameraRig(canvas, this.grid, CONFIG.passenger.eyeHeight, scene.fog);
+    this.rig = new CameraRig(canvas, this.grid, CONFIG.passenger.eyeHeight, scene.fog, () => Math.max(1, this.map.usedTop));
     this.view = new StationView(scene, this.map, this.library, this.sim, CONFIG, this.rig.camera, this.world);
     this.preview = new PlacementPreview(scene, this.map, this.library, maxArea);
     this.gridLines = this.world.lines;
@@ -94,8 +103,12 @@ class Game {
       menu: () => this.openMenu(),
       daily: () => this.openDaily(),
       finish: () => this.finishWork(),
+      rush: () => this.openRush(),
+      tour: () => this.openTour(),
+      group: (g) => this.selectGroup(g),
     });
     this.ui.buildMenu(this.catalog, icons);
+    this.refreshLocks();
     new PointerInput(canvas, this.rig.camera, {
       hover: (ray) => this.hover(ray),
       press: (ray) => this.press(ray),
@@ -109,7 +122,7 @@ class Game {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); this.undo(); }
       else if (e.ctrlKey || e.metaKey) return;
       else if (e.key === "r" || e.key === "R") this.rotate();
-      else if (e.key === "Escape") this.clearPreview();
+      else if (e.key === "Escape") { this.stopTour(); this.clearPreview(); }
     });
 
     this.bindEvents();
@@ -159,7 +172,8 @@ class Game {
     bus.on("rank:up", async ({ name }) => {
       this.leaveEye();
       audio.play("rank");
-      await this.ui.rankUp(name, await this.advisor.comment("rank_up", { rank: name }));
+      this.refreshLocks();
+      await this.ui.rankUp(name, await this.advisor.comment("rank_up", { rank: name }), UNLOCKS[this.progress.rank]);
       this.home(); // 広がった場所が見えるようにする
       this.say("area_open", {}, true);
     });
@@ -171,7 +185,12 @@ class Game {
     bus.on("day:end", () => this.endDay());
     bus.on("quest:new", () => { audio.play("quest"); this.say("quest", {}, true); });
     bus.on("goal:done", () => this.say("goal_done", {}, true));
+    bus.on("rush:offer", () => { audio.play("quest"); this.ui.setRush(true); this.say("rush", {}, true); });
+    bus.on("rush:end", () => this.ui.setRush(false));
   }
+
+  /** 昇進や検証モードで使えるようになったパーツと階を、ボタンに反映する。 */
+  refreshLocks() { this.ui.setLocks((n) => this.progress.canUse(n), this.map.openTop()); }
 
   /** 師匠のひとこと。同じ助言をくり返しすぎないよう間隔をあける。 */
   async say(event, context = {}, force = false) {
@@ -210,14 +229,101 @@ class Game {
     if (!quest) return;
     this.audio.play("tap");
     this.clearPreview();
-    const result = await this.ui.quest(quest, p.type, (value) => {
-      const r = this.sim.service.answer(p, value);
-      this.audio.play(r.ok ? "happy" : "no");
-      return r;
-    });
+    const result = await this.ui.quest(quest, p.type, (value) => this.graded(this.sim.service.answer(p, value)));
     if (!result) return;
     this.save();
+    await this.cheerKanji();
     if (result.needsElevator) this.say("need_elevator", {}, true);
+  }
+
+  /** 答え合わせの音を鳴らす。漢字の問題に正解していたら、図鑑にスタンプを押す。 */
+  graded(result) {
+    this.audio.play(result.ok ? "happy" : "no");
+    if (!result.ok || !result.char) return result;
+    const stamp = this.sim.learn(result.char);
+    if (stamp.bonus) this.stampBonus = stamp;
+    return { ...result, stamp };
+  }
+
+  /** 漢字が 10字あつまるごとの、師匠のお祝い。 */
+  async cheerKanji() {
+    const stamp = this.stampBonus;
+    this.stampBonus = null;
+    if (!stamp) return;
+    this.audio.play("rank");
+    await this.ui.kanjiBonus(stamp, await this.advisor.comment(stamp.count === stamp.total ? "kanji_all" : "kanji_bonus", { count: stamp.count }));
+  }
+
+  // ---- おしごとラッシュ ----
+
+  /** 画面のはしの「🔔」をおした。3問が終わるか「あとで」まで、時間は止まる。 */
+  async openRush() {
+    const { rush } = this.sim;
+    if (!this.running || this.ui.modalOpen || !rush.open()) return;
+    this.audio.play("tap");
+    this.clearPreview();
+    const result = await this.ui.rush(() => rush.open(), (value) => {
+      const r = this.graded(rush.answer(value));
+      if (r.done) this.audio.play("rank");
+      return r;
+    });
+    if (!result) rush.leave();
+    this.save();
+    await this.cheerKanji();
+    if (result) this.say("rush_clear", {}, true);
+  }
+
+  // ---- でんしゃを かえる ----
+
+  async openTrains() {
+    const { fleet } = this, lines = this.catalog.rails.map((p) => ({
+      id: p.id, name: p.short, trains: fleet.of(p.id), current: fleet.current(p.id).id, locked: this.progress.canUse(p.unlock) ? null : CONFIG.ranks[p.unlock].name,
+    }));
+    let changed = false;
+    await this.ui.trains(lines, this.trainIcons, (line, id) => {
+      if (!fleet.choose(line, id)) return false;
+      this.sim.trains.refresh(); // 走っている電車は、走り去ってから替わる
+      this.audio.play("bell");
+      this.requestSave();
+      return (changed = true);
+    });
+    if (changed) this.say("train_changed", {}, true);
+  }
+
+  // ---- かんしょうモード ----
+
+  async openTour() {
+    if (!this.running || this.ui.modalOpen || this.rig.subject) return;
+    this.audio.play("tap");
+    const kind = await this.ui.tourMenu();
+    if (!kind) return;
+    this.clearPreview();
+    this.viewBeforeTour = this.viewMode;
+    this.setView("all");
+    this.chased = null;
+    this.rig.startTour(kind, () => this.chaseTarget());
+    this.ui.setTour(kind === "chase" ? "🚃 でんしゃを おいかけるよ" : "🎥 ぐるっと おまかせカメラ");
+  }
+
+  stopTour() {
+    if (!this.rig.tour) return;
+    this.rig.stopTour();
+    this.ui.setTour(null);
+    this.setView(this.viewBeforeTour);
+  }
+
+  /** おいかける相手。走っている電車、いなければ道路のバスや車。見えなくなるまで、同じ電車を追う。 */
+  chaseTarget() {
+    const trains = this.sim.trains.trains.filter((t) => t.phase !== "away");
+    if (!trains.includes(this.chased)) this.chased = trains.find((t) => t.phase === "arriving") ?? trains[0] ?? null;
+    const f = this.chased?.f ?? 0, view = this.chased && f < this.map.usedTop ? f : "all";
+    if (view !== this.viewMode) this.setView(view); // 上の階の床や柱で、電車がかくれないように
+    if (this.chased) {
+      const p = this.view.trainPoint(this.chased, 0);
+      return { ...p, dx: Math.cos(p.yaw), dz: -Math.sin(p.yaw) };
+    }
+    const car = this.sim.traffic.cars.find((c) => c.kind === "bus");
+    return car ? { x: car.x - this.grid.originX, y: -1, z: car.z - this.grid.originZ, dx: car.dx, dz: car.dz } : null;
   }
 
   /** 空の色、ボタン、音を、営業中か夜間工事かに合わせる。 */
@@ -315,6 +421,11 @@ class Game {
     this.openQuest(p);
   }
 
+  debugRush() {
+    if (!this.running || this.ui.modalOpen || this.dayEnding) return;
+    if (!this.sim.rush.start()) this.ui.toast(this.progress.dayDone ? "よるは おしごとラッシュが ないよ" : "もう ボタンが でているよ");
+  }
+
   // ---- 操作 ----
 
   setMode(mode) {
@@ -326,6 +437,7 @@ class Game {
   }
 
   setView(view) {
+    if (view !== "all" && view > this.map.openTop()) return this.refuse("lockedFloor");
     this.viewMode = view;
     this.view.setView(view);
     this.clearPreview();
@@ -335,19 +447,36 @@ class Game {
 
   updateGrid() {
     this.gridLines.visible = this.mode === "place";
-    this.gridLines.position.y = this.grid.floorY(this.viewMode === "all" ? 0 : this.viewMode) + 0.03;
+    this.gridLines.position.y = this.grid.floorY(this.viewMode === "all" ? this.baseLevel : this.viewMode) + 0.03;
+  }
+
+  /** 「ぜんぶ」表示で、何もないところに置くときの階。しんかんせんの線路だけは 3F になる。 */
+  get baseLevel() { return this.catalog.get(this.partId).floors?.[0] ?? 0; }
+
+  /** パーツバーの しゅるいを かえる。えらんでいるパーツが見えなくなるなら、はじめの1つを えらぶ。 */
+  selectGroup(group) {
+    this.ui.setGroup(group);
+    const shown = (p) => group === "all" || p.group === group;
+    if (shown(this.catalog.get(this.partId))) this.audio.play("tap");
+    else this.selectPart(this.catalog.parts.find(shown).id);
   }
 
   selectPart(id, silent = false) {
     this.partId = id;
-    const { rotations, behavior } = this.catalog.get(id);
+    const part = this.catalog.get(id), { rotations, behavior } = part;
     // 電車が走れるのは横向きだけなので、線路はいつも横向きから始める。
     if (behavior === "rail" || !rotations.includes(this.rot)) this.rot = rotations[0];
     this.turned = false;
     this.clearPreview();
     this.ui.setPart(id);
+    this.guide.setPart(part.facing ? part : null);
     this.showFacing();
     if (!silent) this.audio.play("tap");
+    const { viewMode } = this;
+    // いま見ている階に置けないパーツなら、置ける階の表示に切りかえる。
+    if (part.floors && viewMode !== "all" && !part.floors.includes(viewMode) && part.floors[0] <= this.map.openTop()) this.setView(part.floors[0]);
+    else this.updateGrid();
+    if (!silent && !this.progress.canUse(part.unlock)) this.ui.toast(`🔒 「${CONFIG.ranks[part.unlock].name}」に なると つかえるよ`);
   }
 
   rotate() {
@@ -375,10 +504,11 @@ class Game {
   /** 光線の先の、置く場所。「ぜんぶ」表示では、上の階の床があればそちらを優先する。 */
   locate(ray) {
     const part = this.catalog.get(this.partId);
-    let level = this.viewMode === "all" ? 0 : this.viewMode;
+    let level = this.viewMode === "all" ? this.baseLevel : this.viewMode;
     let p = null;
     if (this.viewMode === "all") {
       for (const f of [...this.grid.levels].reverse()) {
+        if (part.floors && !part.floors.includes(f)) continue;
         const h = hitLevel(ray, this.grid.floorY(f));
         const c = h && this.grid.cellAt(h.x, h.z);
         if (c && this.map.floorAt(f, c.x, c.z)) { level = f; p = h; break; }
@@ -414,7 +544,7 @@ class Game {
     this.ui.setCost(null);
   }
 
-  get canEdit() { return this.running && !this.rig.subject && this.mode !== "look"; }
+  get canEdit() { return this.running && !this.rig.subject && !this.rig.tour && this.mode !== "look"; }
 
   hover(ray) {
     if (!this.canEdit) return;
@@ -516,6 +646,7 @@ class Game {
   }
 
   tap(ray, at) {
+    if (this.rig.tour) return this.stopTour();
     const asking = this.running && !this.rig.subject && !this.ui.modalOpen && this.view.questAt(at.x, at.y);
     if (asking) return this.openQuest(asking); // どのモードでも、「❗」を先に見る
     if (!this.canEdit) return;
@@ -542,13 +673,16 @@ class Game {
       return this.refuse(plan.reason);
     }
     this.clearPreview();
+    const before = new Set(this.sim.trains.trains);
     const placed = this.builder.place(plan, (old) => this.refundOf(old));
     this.audio.play("place");
     this.mapChanged();
     this.view.pop(placed);
+    const line = this.sim.trains.trains.find((t) => !before.has(t))?.line;
     const cells = plan.cells.filter((c) => c.ok).length;
     this.ui.toast(plan.bulk ? `✅ ${part.name}を ${cells}マス おいたよ！` : `✅ ${part.name}を おいたよ！`, "good");
     if (part.behavior === "rail" && plan.rot % 2) this.say("rail_sideways", {}, true);
+    else if (line === "rail_lrt" || line === "rail_shinkansen") this.say(line === "rail_lrt" ? "lrt_ready" : "shinkansen_ready", {}, true);
     else if (placed.some((pl) => !this.sim.isUsable(pl))) this.say(part.link ? `${part.link}_unlinked` : "front_blocked", {}, true);
     else if (++this.placedCount % 6 === 1) this.say("placed");
   }
@@ -564,7 +698,11 @@ class Game {
     this.mapChanged();
   }
 
-  reasonText(reason) { return `❌ ${REASONS[reason] ?? "ここには おけないよ"}`; }
+  reasonText(reason) {
+    const { unlock } = this.catalog.get(this.partId);
+    if (reason === "lockedPart" && unlock) return `🔒 「${CONFIG.ranks[unlock].name}」に なると つかえるよ`;
+    return `❌ ${REASONS[reason] ?? "ここには おけないよ"}`;
+  }
 
   refuse(reason) {
     this.audio.play("no");
@@ -599,6 +737,7 @@ class Game {
   }
 
   enterEye() {
+    this.stopTour();
     const list = this.eyeCandidates();
     const walking = list.filter((p) => p.moving);
     const pool = walking.length ? walking : list;
@@ -616,7 +755,9 @@ class Game {
     this.ui.setEye(true);
   }
 
+  /** めせん・かんしょうをやめて、ふつうのカメラにもどす。 */
   leaveEye() {
+    this.stopTour();
     if (!this.rig.subject) return;
     this.rig.leaveEye();
     this.view.eye = null;
@@ -629,6 +770,8 @@ class Game {
   setTestMode(on) {
     this.progress.setTestMode(on);
     this.hud?.setTestMode(on);
+    this.refreshLocks();
+    if (this.viewMode !== "all" && this.viewMode > this.map.openTop()) this.setView("all");
   }
 
   toggleMute() {
@@ -648,6 +791,7 @@ class Game {
     this.grid.resize(this.progress.area);
     this.map.loadPreset(this.preset);
     this.builder.clearHistory();
+    this.refreshLocks();
     this.ui.setUndo(false);
     this.hints = {};
     this.sim.restart();
@@ -672,7 +816,7 @@ class Game {
   snapshot() {
     return {
       placements: this.map.serialize(), progress: this.progress.serialize(), muted: this.audio.muted,
-      area: [this.grid.width, this.grid.depth], daily: this.daily.serialize(),
+      area: [this.grid.width, this.grid.depth], daily: this.daily.serialize(), kanji: this.book.serialize(), trains: this.fleet.serialize(),
     };
   }
 
@@ -682,6 +826,8 @@ class Game {
     this.audio.play("tap");
     const choice = await this.ui.menu(this.audio.muted);
     if (choice === "home") this.home();
+    else if (choice === "kanji") await this.ui.kanji(this.book);
+    else if (choice === "trains") await this.openTrains();
     else if (choice === "reset") await this.reset();
     else if (choice === "transfer") await this.openTransfer();
   }
@@ -738,7 +884,7 @@ class Game {
     this.view.update(dt, t / 1000);
     this.preview.update(t / 1000);
     this.rig.update(dt);
-    if (this.mode === "place") this.ui.turnFacing(this.rig.view, dt);
+    if (this.mode === "place" && this.ui.facing) this.guide.update(this.ui.facing.rot, this.rig.view, dt);
     this.hud?.begin();
     this.renderer.render(this.scene, this.rig.camera);
     this.hud?.end();
@@ -755,13 +901,12 @@ class Game {
 
 const ui = document.getElementById("startBtn");
 try {
-  const [catalogJson, preset, lines] = await Promise.all([
-    loadJson("./data/parts_catalog.json"), loadJson("./data/preset_station.json"), loadJson("./data/advisor_lines.json"),
-  ]);
-  const game = new Game({ catalogJson, preset, lines });
+  const [catalogJson, preset, lines, trainsJson, kanjiJson] = await Promise.all(
+    ["parts_catalog", "preset_station", "advisor_lines", "trains_catalog", "kanji_grade1"].map((name) => loadJson(`./data/${name}.json`)));
+  const game = new Game({ catalogJson, preset, lines, trainsJson, kanjiJson });
   await game.init();
   if (new URLSearchParams(location.search).get("debug") === "1") {
-    game.hud = new DebugHud(game.renderer, game.audio, { testMode: (on) => game.setTestMode(on), night: () => game.debugNight(), nextDay: () => game.debugNextDay(), quest: () => game.debugQuest() });
+    game.hud = new DebugHud(game.renderer, game.audio, { testMode: (on) => game.setTestMode(on), night: () => game.debugNight(), nextDay: () => game.debugNextDay(), quest: () => game.debugQuest(), rush: () => game.debugRush() });
     window.game = game;
   }
 } catch (e) {

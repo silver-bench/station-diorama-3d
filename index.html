@@ -53,17 +53,27 @@
     </div>
   </div>
 
+  <button id="rushBtn" type="button" hidden><i>🔔</i><span><b>おしごとラッシュ！</b><small>3もん チャレンジ</small></span></button>
+
   <div id="toast" role="status"></div>
   <div id="cost" hidden></div>
 
   <div id="bottom">
     <button id="finishBtn" type="button" hidden></button>
+    <button id="tourBtn" class="pill" type="button">🎬 かんしょう</button>
     <div id="build" hidden>
-      <div id="cards"></div>
+      <div id="shelf">
+        <div id="groups" role="group" aria-label="パーツの しゅるい">
+          <button type="button" data-group="all">ぜんぶ</button>
+          <button type="button" data-group="rail">せんろ</button>
+          <button type="button" data-group="build">たてもの</button>
+        </div>
+        <div id="cards"></div>
+      </div>
       <div id="turn">
         <div id="facing" role="status" hidden>
           <small>いまの むき</small>
-          <span><svg viewBox="-50 -50 100 100" aria-hidden="true"><rect x="-24" y="-20" width="48" height="40" rx="7"/><path class="front" d="M-9 8V-20H-24L0 -47L24 -20H9V8Z"/><path class="back" d="M-9 -8V20H-24L0 47L24 20H9V-8Z"/></svg></span>
+          <canvas id="facingView" aria-hidden="true"></canvas>
           <em>じどう</em>
         </div>
         <button id="rotateBtn" type="button"><i>🔄</i>かいてん</button>
@@ -78,6 +88,7 @@
 </div>
 
 <button id="eyeBack" type="button" hidden>↩ もとに もどす</button>
+<div id="tourHint" role="status" hidden><b></b><span>がめんを タップすると もどるよ</span></div>
 
 <div id="modal" hidden><div id="card" role="dialog" aria-modal="true"></div></div>
 

@@ -2,10 +2,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { COINS, COLORS, QUEST_KINDS, SHAPES, createQuest, judgeQuest, timeText } from "../src/core/sim/quests.js";
-import { CONFIG, seeded, setup } from "./helpers.mjs";
+import { CONFIG, newBook, seeded, setup } from "./helpers.mjs";
 
 /** 種類ごとに、いろいろな問題を作って調べる。 */
-function each(kind, fn, place) {
+function each(kind, fn, place = {}) {
+  place = { book: newBook(), ...place };
   for (let level = 0; level <= 3; level++) for (let seed = 1; seed <= 300; seed++) {
     const q = createQuest(kind, seeded(seed * 7 + level), level, place);
     try { fn(q, level); } catch (e) { e.message = `${kind} level ${level} seed ${seed}: ${e.message}\n${JSON.stringify(q)}`; throw e; }
@@ -64,14 +65,14 @@ test("おつり：100・50・10円玉で ちょうど渡せる。ひき算と、
 });
 
 test("かんばん：読みと漢字が合う。お願いされた例はすべて出る", () => {
-  const read = { でぐち: "出口", いりぐち: "入口", うえ: "上", した: "下", みぎ: "右", ひだり: "左", いち: "一", に: "二", さん: "三", くるま: "車", やすみ: "休", おおきい: "大", ちいさい: "小" };
-  const seen = new Set();
+  const book = newBook(), seen = new Set();
   each("kanji", (q) => {
     const word = q.text.match(/「(.+?)」/)[1];
-    assert.equal(q.options[q.answer], read[word]);
-    seen.add(word);
-  });
-  assert.equal(seen.size, Object.keys(read).length);
+    assert.equal(q.options[q.answer], q.char);
+    assert.equal(book.byChar.get(q.char).read, word);
+    seen.add(q.char);
+  }, { book });
+  assert.equal(seen.size, 80);
 });
 
 test("にんずう：ひいて、たす。とちゅうで 0 より少なくならず、20人まで", () => {

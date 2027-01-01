@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { COLORS as C, fitText, mat, textureMat } from "./materials.js";
 import { ShapeBuilder } from "./shapeBuilder.js";
+import { TRACKS } from "./tracks.js";
 
 // 仮モデル。原点は底面中心、正面は +Z。1マス = 1m。
 // 動く部品（ドアなど）は full のときだけ含める（アイコンとプレビュー用）。
@@ -35,8 +36,6 @@ const textMat = (key, w, h, bg, fg, text, size, extra, glow = 0.25) => textureMa
   g.fillStyle = fg; fitText(g, text, w / 2, h / 2, w * 0.9, size);
 }, glow);
 
-/** 線路の寸法。gauge は中心からレールまで、sleeper はまくらぎの長さ。マップ外の線路と電車の車輪も、これに合わせる。 */
-export const RAIL = { width: 3, gauge: 0.62, sleeper: 2.2 };
 
 const PARTS = {
   floor_normal(b) { b.box(tileMat(), 1, 0.2, 1); },
@@ -47,17 +46,6 @@ const PARTS = {
     b.panelTop(tactileMat(), 1, 0.3, 0, 0.206, 0.17);
   },
 
-  rail_straight(b, { size }) {
-    const [len, width] = size;
-    b.box(mat(C.ballast), len, 0.14, width);
-    for (let i = 0; i < len * 12; i++) {
-      const r = (n) => ((Math.sin(i * 12.9 + n * 78.2) * 43758.5) % 1 + 1) % 1;
-      b.box(mat(i % 2 ? "#968a7d" : "#bcb1a3"), 0.1 + r(1) * 0.08, 0.05, 0.1 + r(2) * 0.06, (r(3) - 0.5) * (len - 0.2), 0.13, (r(4) - 0.5) * (width - 0.15));
-    }
-    const n = Math.round(len * 1.5);
-    for (let i = 0; i < n; i++) b.box(mat(C.sleeper), 0.26, 0.08, RAIL.sleeper, -len / 2 + (i + 0.5) * (len / n), 0.14);
-    for (const z of [-RAIL.gauge, RAIL.gauge]) b.box(mat("#d5dde3"), len, 0.1, 0.09, 0, 0.22, z);
-  },
 
   fence_rail(b) {
     for (const x of [-0.46, 0.46]) b.cyl(mat(C.steel), 0.035, 1.05, x, 0, 0.45);
@@ -221,7 +209,8 @@ ShapeBuilder.prototype.panelTop = function (m, w, d, x, y, z) {
 };
 
 export function buildProcedural(part, ctx) {
-  const b = new ShapeBuilder();
-  (PARTS[part.procedural] ?? fallback)(b, { ...ctx, size: part.size });
+  const b = new ShapeBuilder(), track = TRACKS[part.procedural];
+  if (track) track(b, part.size[0], true);
+  else (PARTS[part.procedural] ?? fallback)(b, { ...ctx, size: part.size });
   return b.build();
 }

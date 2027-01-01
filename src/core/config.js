@@ -1,10 +1,11 @@
 // ゲーム全体の定数。数値の調整はここだけで済むようにする。
 const FLOOR_HEIGHT = 5;
 
-/** 階の定義。階の番号は level（1F = 0）で、床の高さは level × 5m。B1F（-1）や 3F（2）は行を足して拡張する。 */
+/** 階の定義。階の番号は level（1F = 0）で、床の高さは level × 5m。unlock は、使えるようになる階級の番号。B1F（-1）は行を足して拡張する。 */
 const FLOORS = [
   { label: "1F", level: 0 },
   { label: "2F", level: 1 },
+  { label: "3F", level: 2, unlock: 3 },
 ].map((f) => ({ ...f, y: f.level * FLOOR_HEIGHT }));
 
 export const CONFIG = {
@@ -32,6 +33,13 @@ export const CONFIG = {
    */
   outside: { sidewalk: 3, stairsRun: 6, liftSize: 2, street: 9, streetMin: 3 },
 
+  /**
+   * 駅のまわりの街（core/world/town.js）。数字は、駅のふちからの距離（m）。
+   * 内帯 0〜inner：歩道（外階段・街側エレベーター）/ 中帯 inner〜outer：道路・ロータリー・LRT の併用軌道 / 外帯 outer〜：建物
+   * road は道路のはば、car は車の走る線、bay はタクシーのりば、tram は LRT の軌道の中心、curve は LRT の曲がる半径。
+   */
+  town: { inner: 3, outer: 9, road: [3.9, 8.9], car: 4.95, bay: 7.9, tram: 7.35, curve: 3.5, roadY: -1, reach: 48 },
+
   /** お店に立ち寄る範囲（正面から歩いて何マスか）。近くを通った人が、カタログの lure の割合で買う。 */
   shop: { radius: 3 },
 
@@ -43,6 +51,12 @@ export const CONFIG = {
     smiles: 2,
     coins: { clock: 25, change: 30, kanji: 20, count: 25, lost: 20, access: 30 },
   },
+
+  /** おしごとラッシュ。電車がついたときに 1日 perDay 回、showFor 秒だけボタンが出る。 */
+  rush: { perDay: [2, 3], showFor: 30, kinds: ["clock", "change", "kanji"], coins: 60, smiles: 5 },
+
+  /** かんじ図鑑。every 字あつめるごとに coins がもらえる。 */
+  kanji: { every: 10, coins: 100 },
 
   /** 1日1回の じこしんこく と、しごとを おわった 次の日のボーナス。 */
   daily: {

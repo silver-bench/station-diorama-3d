@@ -18,9 +18,12 @@ export class Grid {
     this.originX = width / 2;
     this.originZ = depth / 2;
     this.floorHeight = floorHeight;
+    this.floors = floors;
     this.levels = floors.map((f) => f.level).sort((a, b) => a - b);
     this.base = this.levels[0];
     this.top = this.levels[this.levels.length - 1];
+    /** 昇進しなくても、はじめから使える いちばん上の階。 */
+    this.freeTop = Math.max(...floors.filter((f) => !f.unlock).map((f) => f.level));
   }
 
   /** 右（+X）と手前（+Z）の端だけを動かす。マスの番号が変わるので、このあと検索用の表を作り直すこと。 */

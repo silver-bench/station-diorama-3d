@@ -46,7 +46,7 @@ test("電車の通り道の線路は、電車がいない間もとばす。つ�
   const p = plan([0, 0], [23, 5]);
   assert.equal(p.kept.length, 6);
   assert.ok(p.kept.every((pl) => pl.z === 2));
-  assert.ok(p.targets.some((pl) => pl.part === "rail_straight" && pl.rot === 1));
+  assert.ok(p.targets.some((pl) => pl.part === "rail_jr" && pl.rot === 1));
   builder.eraseAll(p);
   sim.mapChanged();
   assert.equal(sim.trains.trains.length, 1, "電車はそのまま走れる");
@@ -124,7 +124,7 @@ test("広がっても電車は来つづける。走っている途中に広が�
   progress.addSmiles(20);
   run(0.1);
   assert.equal(sim.trains.trains[0], train);
-  for (let x = 0; x < 32; x++) assert.equal(map.floorAt(0, x, 4)?.part, "rail_straight");
+  for (let x = 0; x < 32; x++) assert.equal(map.floorAt(0, x, 4)?.part, "rail_jr");
   for (let i = 0; i < 300 && !log.dayEnd; i++) run(1);
   assert.equal(log.dayEnd, 1);
 });
@@ -148,7 +148,7 @@ test("古いセーブ（24×16、area なし）は、昇進していればその
     progress.load(saved.progress);
     restoreMap(map, progress, saved);
     assert.deepEqual([map.grid.width, map.grid.depth], [w, d]);
-    assert.deepEqual(map.railRows(), [{ f: 0, z: 3 }]);
+    assert.deepEqual(map.railRows(), [{ f: 0, z: 3, line: "rail_jr" }]);
     const after = positions(map);
     for (const [k, c] of before) assert.deepEqual(after.get(k), c, k);
   }

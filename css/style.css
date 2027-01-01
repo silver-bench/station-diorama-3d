@@ -72,13 +72,9 @@ i { font-style: normal; }
 .part.poor img { opacity: .45; }
 #turn { flex: none; position: relative; display: grid; }
 /* いまの むき：駅を見るじゃまにならないよう、かいてんボタンのすぐ上にだけ出す */
-#facing { position: absolute; right: 0; bottom: calc(100% + 8px); width: 100%; padding: 6px 4px 4px; display: grid; justify-items: center; gap: 0; border-radius: 18px; background: rgba(255, 255, 255, .94); box-shadow: var(--shadow); pointer-events: none; }
+#facing { position: absolute; right: 0; bottom: calc(100% + 8px); width: 124px; padding: 6px 4px 4px; display: grid; justify-items: center; gap: 0; border-radius: 18px; background: rgba(255, 255, 255, .94); box-shadow: var(--shadow); pointer-events: none; }
 #facing small { font-size: 12px; line-height: 1.2; text-align: center; word-break: keep-all; }
-#facing span { width: 78px; height: 68px; display: grid; place-items: center; }
-#facing svg { width: 82px; height: 82px; overflow: visible; }
-#facing rect { fill: #dbe6ec; stroke: #9db2bf; stroke-width: 3; }
-#facing path { fill: #ff6a00; stroke: #fff; stroke-width: 4; stroke-linejoin: round; paint-order: stroke; }
-#facing .back { display: none; } #facing.axis .back { display: block; }
+#facing canvas { display: block; width: 112px; height: 112px; }
 #facing em { display: none; padding: 1px 9px; border-radius: 9px; background: var(--green); color: #fff; font-size: 11px; font-style: normal; line-height: 1.35; }
 #facing.auto em { display: block; }
 #rotateBtn { width: 92px; border-radius: 20px; background: var(--orange); color: #3a1d00; box-shadow: var(--shadow); font-size: 16px; }
@@ -184,6 +180,50 @@ body.night, html:has(body.night) { background: #25386b; }
 #giveCoins:disabled { opacity: .45; }
 #card .reward { margin: 4px 0 18px; font-size: 27px; color: #b35c00; }
 
+/* パーツの しゅるい */
+#shelf { min-width: 0; display: grid; gap: 6px; }
+#groups { justify-self: start; display: flex; gap: 4px; padding: 4px; border-radius: 16px; background: rgba(255, 255, 255, .94); box-shadow: var(--shadow); }
+#groups button { min-height: 40px; padding: 0 16px; border-radius: 12px; background: none; font-size: 16px; white-space: nowrap; }
+#groups button[aria-pressed="true"] { background: var(--green); color: #fff; }
+.part.locked img { opacity: .3; filter: grayscale(1); } .part.locked span { color: var(--sub); font-size: 11px; white-space: nowrap; }
+#floors button.locked { opacity: .38; }
+
+/* おしごとラッシュ：駅のじゃまにならないよう、右のはしに小さく出す */
+#rushBtn { position: absolute; z-index: 1; right: 0; top: calc(210px + env(safe-area-inset-top) + var(--news)); display: flex; align-items: center; gap: 8px; min-height: 60px; padding: 7px 16px 7px 12px; border-radius: 30px 0 0 30px; background: var(--orange); color: #3a1d00; text-align: left; box-shadow: 0 0 0 4px rgba(255, 213, 74, .6), var(--shadow); animation: rushIn .45s; }
+#rushBtn i { font-size: 32px; animation: ring 1s infinite; } #rushBtn b { display: block; font-size: 18px; line-height: 1.2; white-space: nowrap; } #rushBtn small { font-size: 12px; }
+@keyframes rushIn { from { transform: translateX(110%); } }
+@keyframes ring { 0%, 50%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(16deg); } 20%, 40% { transform: rotate(-16deg); } }
+.rushSteps { display: flex; align-items: center; justify-content: center; gap: 7px; margin-bottom: 10px; font-size: 16px; color: #b35c00; }
+.rushSteps i { width: 16px; height: 16px; border-radius: 50%; background: #e6edf1; } .rushSteps i.now { background: var(--orange); box-shadow: 0 0 0 3px #ffe0bd; } .rushSteps i.done { background: var(--green); }
+
+/* かんじずかん */
+.kanjiTop { position: sticky; top: -24px; z-index: 1; margin: 0 -24px; padding: 4px 24px 10px; background: #fff; }
+#card .kanjiCount { margin: 0 0 6px; font-size: 18px; }
+.kanjiBar { height: 10px; margin-bottom: 10px; border-radius: 9px; background: #e6edf1; overflow: hidden; } .kanjiBar span { display: block; height: 100%; border-radius: 9px; background: var(--orange); }
+.kanjiDetail { min-height: 100px; display: flex; align-items: center; gap: 12px; padding: 9px 14px; border: 3px solid var(--yellow); border-radius: 16px; background: #fffbe6; text-align: left; }
+.kanjiDetail > b { flex: none; width: 74px; height: 74px; border-radius: 12px; background: var(--green); color: #fff; font-size: 54px; line-height: 74px; text-align: center; } .kanjiDetail > b.shade { background: #dfe6ea; color: #c3ced5; }
+.kanjiDetail p { margin: 2px 0 0; font-size: 17px; line-height: 1.5; } .kanjiDetail strong { color: #b35c00; font-size: 17px; } .kanjiDetail em { font-style: normal; color: var(--red); font-size: 1.25em; }
+.kanjiGrid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin: 4px 0 14px; }
+.kanjiGrid button { aspect-ratio: 1; min-width: 0; padding: 0; border-radius: 10px; background: #e4eaee; color: #ccd6dc; font-size: 27px; line-height: 1; }
+.kanjiGrid button.got { background: var(--green-soft); color: var(--ink); box-shadow: inset 0 0 0 2px var(--green); }
+.kanjiGrid button[aria-pressed="true"] { box-shadow: inset 0 0 0 4px var(--orange); }
+.kanjiGrid ~ .buttons, .trainList ~ .buttons { position: sticky; bottom: -24px; margin: 0 -24px -24px; padding: 10px 24px 20px; background: linear-gradient(rgba(255, 255, 255, 0), #fff 14px); }
+.kanjiStamp { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 0 0 16px; } .kanjiStamp p { white-space: pre-line; margin: 0; font-size: 16px; }
+.kanjiStamp b { flex: none; width: 68px; height: 68px; border: 4px solid var(--red); border-radius: 50%; color: var(--red); font-size: 40px; line-height: 60px; transform: rotate(-9deg); } .kanjiStamp.new b { animation: stampIn .45s; }
+@keyframes stampIn { from { transform: rotate(12deg) scale(2.4); opacity: 0; } }
+
+/* でんしゃを かえる */
+#card .trainNote { line-height: 1.45; margin: 0 0 10px; font-size: 16px; color: var(--sub); }
+.trainList { display: grid; gap: 12px; margin-bottom: 14px; text-align: left; } .trainList h3 { margin: 0 0 6px; font-size: 16px; color: var(--green); }
+.trainList section > div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .trainList section.locked h3 { color: var(--sub); }
+.trainList button { min-width: 0; padding: 4px 4px 7px; border-radius: 14px; border: 3px solid transparent; background: #eef5f8; } .trainList img { display: block; width: 100%; } .trainList button b { display: block; font-size: 14px; line-height: 1.3; text-align: center; }
+.trainList button[aria-pressed="true"] { border-color: var(--green); background: var(--green-soft); } .trainList button:disabled { opacity: .45; }
+.unlocks { margin: 0 0 8px; padding: 10px 14px; border-radius: 14px; background: #fff3c9; list-style: none; text-align: left; font-size: 16px; line-height: 1.7; }
+
+/* かんしょう */
+#tourHint { position: fixed; left: 50%; bottom: max(26px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: grid; justify-items: center; padding: 10px 24px; border-radius: 24px; background: rgba(28, 42, 54, .72); color: #fff; font-size: 19px; white-space: nowrap; pointer-events: none; transition: opacity .8s; }
+#tourHint span { font-size: 14px; opacity: .85; } #tourHint.quiet { opacity: 0; }
+
 /* きょうの えきちょうレポート */
 .report { padding: 12px 14px; border: 3px solid var(--green); border-radius: 18px; background: #fbfefc; text-align: left; }
 .report h3 { margin: 0 0 8px; font-size: 17px; text-align: center; }
@@ -211,6 +251,11 @@ body.night, html:has(body.night) { background: #25386b; }
 #card .copy { margin-bottom: 18px; background: var(--green-soft); }
 
 #debugHud { position: fixed; z-index: 4; left: max(8px, env(safe-area-inset-left)); top: 46%; padding: 6px 8px; border-radius: 8px; background: rgba(0, 0, 0, .72); color: #7dff9b; font: 11px/1.35 monospace; pointer-events: none; }
+@media (min-width: 481px) and (min-height: 481px) {
+  /* 師匠の吹き出しと、パーツバーの しゅるいボタンの あいだに、横長に出す */
+  #debugHud { top: calc(294px + var(--news)); display: grid; grid-template-columns: repeat(4, max-content); gap: 0 6px; align-content: start; }
+  #debugHud pre { grid-row: 1 / 3; }
+}
 #debugHud pre { margin: 0 0 5px; font: inherit; }
 #debugHud button { pointer-events: auto; display: block; margin-top: 4px; min-height: 32px; padding: 3px 7px; border-radius: 7px; background: #fff; color: var(--ink); font-size: 11px; }
 #testBtn[aria-pressed="true"] { background: var(--yellow); }
@@ -238,14 +283,15 @@ body.night, html:has(body.night) { background: #25386b; }
 }
 /* スマホ（縦・横とも）。駅を広く見せるため、上は細い帯、下は低いバーにする。 */
 @media (max-width: 480px), (max-height: 480px) {
+  .segment button { padding: 0 5px; }
   :root { --pad: 8px; --shadow: 0 2px 0 rgba(36, 50, 60, .12), 0 3px 10px rgba(36, 50, 60, .14); }
   #left { width: auto; max-width: calc(100vw - 16px); gap: 0; justify-items: start; }
-  #status { width: min(206px, calc(100vw - 178px)); min-height: 50px; padding: 5px 8px 6px; border-radius: 14px; gap: 3px; grid-template-columns: 1fr auto; align-items: center; }
+  #status { width: min(206px, calc(100vw - 192px)); min-height: 50px; padding: 5px 8px 6px; border-radius: 14px; gap: 3px; grid-template-columns: 1fr auto; align-items: center; }
   #rank { grid-column: 1 / 3; padding: 1px 6px; border-radius: 7px; font-size: 11px; white-space: nowrap; }
-  .numbers { justify-content: flex-start; gap: 8px; } .num { font-size: 15px; gap: 2px; }
+  .numbers { justify-content: flex-start; gap: 8px; } .num { font-size: 14px; gap: 1px; }
   #next { grid-column: 1 / 3; grid-row: 3; } #bar { height: 4px; }
   #next small, #day { display: none; }
-  #dayLine { font-size: 11px; } #trainDots { letter-spacing: 0; white-space: nowrap; }
+  #dayLine { font-size: 9px; } #trainDots { letter-spacing: 0; white-space: nowrap; }
   /* 右上のボタンの行の下に、師匠を小さく出す */
   #master { margin-top: 56px; align-items: center; gap: 6px; }
   .face { width: 32px; height: 32px; font-size: 21px; line-height: 32px; } .face i { left: 8px; top: -9px; font-size: 14px; }
@@ -254,6 +300,7 @@ body.night, html:has(body.night) { background: #25386b; }
   .segment { padding: 3px; border-radius: 14px; } .segment button { min-height: 44px; padding: 0 8px; font-size: 15px; }
   .row { gap: 6px; flex-wrap: nowrap; } .pill { padding: 0 10px; font-size: 13px; }
   #bottom { gap: 6px; }
+  #bottom:has(#build:not([hidden])) #finishBtn { justify-self: start; margin-left: 10px; } /* 「いまの むき」と重ならないように */
   #modes { gap: 8px; }
   #modes button { width: 92px; min-height: 46px; border-radius: 15px; }
   #modes i { grid-row: 1; font-size: 20px; } #modes b { font-size: 17px; align-self: center; } #modes small { display: none; }
@@ -263,7 +310,16 @@ body.night, html:has(body.night) { background: #25386b; }
   .part img { width: 36px; height: 36px; }
   .part b { font-size: 10px; line-height: 1.15; min-height: 23px; } .part span { font-size: 11px; }
   #facing { padding: 3px 1px 1px; border-radius: 12px; bottom: calc(100% + 5px); } #facing small { font-size: 9px; }
-  #facing span { width: 54px; height: 46px; } #facing svg { width: 56px; height: 56px; } #facing em { padding: 0 6px; font-size: 9px; }
+  #facing { width: 92px; } #facing canvas { width: 86px; height: 86px; } #facing em { padding: 0 6px; font-size: 9px; }
+  #groups button { min-height: 34px; padding: 0 12px; font-size: 13px; }
+  #rushBtn { top: calc(176px + env(safe-area-inset-top) + var(--news)); min-height: 48px; padding: 5px 12px 5px 8px; } #rushBtn i { font-size: 24px; } #rushBtn b { font-size: 14px; } #rushBtn small { font-size: 10px; }
+  #tourBtn { min-height: 38px; }
+  .kanjiGrid { gap: 4px; } .kanjiGrid button { font-size: 22px; border-radius: 8px; }
+  .kanjiDetail { min-height: 84px; padding: 7px 10px; } .kanjiDetail > b { width: 58px; height: 58px; font-size: 42px; line-height: 58px; } .kanjiDetail p { font-size: 14px; } .kanjiDetail strong { font-size: 15px; }
+  .trainList section > div { gap: 6px; } .trainList button b { font-size: 12px; } .trainList h3 { font-size: 14px; }
+  .kanjiTop, .kanjiGrid ~ .buttons, .trainList ~ .buttons { margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px; }
+  .kanjiGrid ~ .buttons, .trainList ~ .buttons { bottom: -16px; margin-bottom: -16px; padding-bottom: 14px; }
+  .kanjiTop { top: -16px; }
   #rotateBtn { width: 58px; border-radius: 14px; font-size: 11px; padding: 0; } #rotateBtn i { font-size: 22px; }
   #toast { font-size: 14px; padding: 7px 14px; }
   #finishBtn { min-height: 44px; padding: 0 18px; font-size: 15px; }

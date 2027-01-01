@@ -1,6 +1,6 @@
 /** ?debug=1 のときだけ出す診断表示。描画回数は影の分もふくめて数える。 */
 export class DebugHud {
-  constructor(renderer, audio, { testMode, night, nextDay, quest }) {
+  constructor(renderer, audio, { testMode, night, nextDay, quest, rush }) {
     this.renderer = renderer;
     this.audio = audio;
     renderer.info.autoReset = false;
@@ -8,7 +8,7 @@ export class DebugHud {
     this.text = document.createElement("pre");
     this.button = Object.assign(document.createElement("button"), { id: "testBtn", type: "button", onclick: () => testMode(!this.testMode) });
     const button = (id, textContent, onclick) => Object.assign(document.createElement("button"), { id, type: "button", textContent, onclick });
-    this.el.append(this.text, this.button, button("nightBtn", "🌙 よるにする", night), button("nextDayBtn", "⏩ つぎのひへ", nextDay), button("questBtn", "❗ イベント発生", quest));
+    this.el.append(this.text, this.button, button("nightBtn", "🌙 よるにする", night), button("nextDayBtn", "⏩ つぎのひへ", nextDay), button("questBtn", "❗ イベント発生", quest), button("rushHudBtn", "🔔 ラッシュ発生", rush));
     document.body.append(this.el);
     this.setTestMode(false);
     this.frames = 0;

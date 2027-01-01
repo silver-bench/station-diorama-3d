@@ -10,7 +10,7 @@ import { CONFIG, EventBus, Progress, StationMap, catalog, seeded, setup, step } 
 const rail = (z, x0 = 0, x1 = 24) => Array.from({ length: (x1 - x0) / 4 }, (_, i) => ["rail_straight", 0, x0 + i * 4, z, 0, 10]);
 const row = (part, z, x0, x1, f = 0, rot = 0, paid = 0) => Array.from({ length: x1 - x0 + 1 }, (_, i) => [part, f, x0 + i, z, rot, paid]);
 /** はじめの駅の、線路のほかの部分。 */
-const presetRows = setup().map.serialize().filter(([part]) => part !== "rail_straight");
+const presetRows = setup().map.serialize().filter(([part]) => part !== "rail_jr");
 const oldPreset = [...rail(4), ...presetRows];
 
 function restore(placements, { smiles = 0, version = 1, area } = {}) {
@@ -32,8 +32,8 @@ const doors = (map) => new Simulation({ map, progress: new Progress(CONFIG, new 
 
 test("はじめの駅：ホームのない側へ広がり、ホームも改札も動かない。新しい初期駅と同じになる", () => {
   const { map, progress, moved } = restore(oldPreset);
-  assert.deepEqual(map.serialize().map(String).sort(), setup().map.serialize().map((r) => String(r[0] === "rail_straight" ? [...r.slice(0, 5), 10] : r)).sort());
-  assert.deepEqual(map.railRows(), [{ f: 0, z: 3 }]);
+  assert.deepEqual(map.serialize().map(String).sort(), setup().map.serialize().map((r) => String(r[0] === "rail_jr" ? [...r.slice(0, 5), 10] : r)).sort());
+  assert.deepEqual(map.railRows(), [{ f: 0, z: 3, line: "rail_jr" }]);
   assert.deepEqual([moved.refund, progress.coins], [0, 100]);
   assert.deepEqual(doors(map), [4]);
   assertClear(map);
@@ -48,7 +48,7 @@ test("新しい版のセーブは直さない", () => {
 
 test("ホームが奥にある線路は、手前へ広がる", () => {
   const { map } = restore([...row("platform_edge", 11, 1, 20, 0, 0), ...rail(12)]);
-  assert.deepEqual(map.railRows(), [{ f: 0, z: 13 }]);
+  assert.deepEqual(map.railRows(), [{ f: 0, z: 13, line: "rail_jr" }]);
   assert.deepEqual(doors(map), [4]);
 });
 
@@ -59,7 +59,7 @@ test("両側にホームがあるときは、駅を2マスずらす。パーツ�
   assertClear(map);
   assert.equal(moved.refund, 0);
   const now = map.serialize();
-  for (const part of ["rail_straight", "platform_edge", "stairs_std", "ticket_gate", "station_exit", "bench_std", "station_sign"]) assert.equal(countOf(now, part), countOf(rows, part), part);
+  for (const part of ["rail_straight", "platform_edge", "stairs_std", "ticket_gate", "station_exit", "bench_std", "station_sign"]) assert.equal(countOf(now, catalog.get(part).id), countOf(rows, part), part);
   assert.equal(map.railRows().length, 1);
   assert.deepEqual(doors(map), [8]);
 });
@@ -103,8 +103,8 @@ test("電車の走らない線路は、広げられれば広げ、だめなら�
     ...row("floor_normal", 11, 8, 12), ["rail_straight", 0, 8, 12, 0, 10], ...row("floor_normal", 13, 8, 12)]);
   assertClear(map);
   assert.equal(moved.refund, 10);
-  assert.ok([...map.placements.values()].some((p) => p.part === "rail_straight" && p.rot === 1));
-  assert.ok([...map.placements.values()].some((p) => p.part === "rail_straight" && p.len === 2 && p.paid === 5));
+  assert.ok([...map.placements.values()].some((p) => p.part === "rail_jr" && p.rot === 1));
+  assert.ok([...map.placements.values()].some((p) => p.part === "rail_jr" && p.len === 2 && p.paid === 5));
 });
 
 test("昇進ずみの古いセーブ：広がった先まで線路がのび、改札からホームまで歩ける", () => {
@@ -130,7 +130,7 @@ test("でたらめな古い駅でも、こわれず、めりこまず、コイ�
     }
     for (let i = 0; i < 20; i++) { const p = parts[pick(parts.length)]; rows.push([p.id, pick(2), pick(24), pick(16), pick(4), p.cost]); }
     for (let i = 0; i < 3; i++) rows.push(["rail_straight", 0, pick(24), pick(16), pick(2), 2, 1 + pick(3)]);
-    const old = new StationMap(new Grid(CONFIG.map, CONFIG.floors, CONFIG.floorHeight), { ...catalog, get: (id) => catalog.get(id) && narrow(catalog.get(id)), sized: (id, len) => narrow(catalog.sized(id, len)), parts: catalog.parts.map(narrow) });
+    const old = new StationMap(new Grid(CONFIG.map, CONFIG.floors, CONFIG.floorHeight), { ...catalog, get: (id) => catalog.get(id) && narrow(catalog.get(id)), sized: (id, len) => narrow(catalog.sized(id, len)), parts: catalog.parts.map(narrow), rails: catalog.rails.map(narrow) });
     old.loadPlacements(rows);
     const before = old.serialize(), { map, progress } = restore(rows);
     assertClear(map);

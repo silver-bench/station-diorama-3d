@@ -3,9 +3,10 @@ import * as THREE from "three";
 // 描画回数を減らすため、不透明な仮モデルはすべて 1 つの材質 SOLID で描く。
 // 色は頂点カラー、もようは 1 枚の大きな画像（アトラス）の一部、光り方は頂点の glow で表す。
 
-const SIZE = 1024, GUTTER = 12;
+const SIZE = 1024, HEIGHT = 2048, GUTTER = 12;
 const atlas = document.createElement("canvas");
-atlas.width = atlas.height = SIZE;
+atlas.width = SIZE;
+atlas.height = HEIGHT;
 const ctx = atlas.getContext("2d");
 const atlasTexture = new THREE.CanvasTexture(atlas);
 atlasTexture.colorSpace = THREE.SRGBColorSpace;
@@ -17,7 +18,7 @@ const regions = new Map();
 function addRegion(w, h, draw) {
   const W = w + GUTTER * 2, H = h + GUTTER * 2;
   if (shelf.x + W > SIZE) Object.assign(shelf, { x: 0, y: shelf.y + shelf.h, h: 0 });
-  if (shelf.y + H > SIZE) throw new Error("アトラスがいっぱいです（materials.js の SIZE を大きくする）");
+  if (shelf.y + H > HEIGHT) throw new Error("アトラスがいっぱいです（materials.js の HEIGHT を大きくする）");
   const x = shelf.x + GUTTER, y = shelf.y + GUTTER;
   shelf.x += W;
   shelf.h = Math.max(shelf.h, H);
@@ -29,7 +30,7 @@ function addRegion(w, h, draw) {
     for (const [sy, sh, dy, dh] of [[0, 1, y - GUTTER, GUTTER], [h - 1, 1, y + h, GUTTER], [0, h, y, h]]) ctx.drawImage(c, sx, sy, sw, sh, dx, dy, dw, dh);
   }
   atlasTexture.needsUpdate = true;
-  return { u: x / SIZE, v: 1 - (y + h) / SIZE, w: w / SIZE, h: h / SIZE };
+  return { u: x / SIZE, v: 1 - (y + h) / HEIGHT, w: w / SIZE, h: h / HEIGHT };
 }
 
 const WHITE = addRegion(8, 8, (g, w, h) => { g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); });
@@ -44,12 +45,12 @@ SOLID.onBeforeCompile = (s) => {
   s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute float glow;\nvarying float vGlow;")
     .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGlow = glow;");
   s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uNight;\nvarying float vGlow;")
-    .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (vGlow >= 0.0 ? vGlow * (1.0 + uNight * 0.7) : -vGlow * uNight);");
+    .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\nif (vGlow < -1.01) diffuseColor.rgb *= 1.0 - 0.85 * uNight;\ntotalEmissiveRadiance += diffuseColor.rgb * (vGlow >= 0.0 ? vGlow * (1.0 + uNight * 0.7) : vGlow >= -1.01 ? -vGlow * uNight : 0.0) + vec3(1.0, 0.58, 0.2) * max(0.0, -vGlow - 1.0) * uNight;");
 };
 
 /**
  * 塗り方。不透明なら SOLID に焼きこむための色（ShapeBuilder に渡す）、半透明なら Three.js の材質を返す。
- * glow はいつも光る強さ。負の値にすると、夜だけ光る。
+ * glow はいつも光る強さ。負の値（-1 まで）にすると、夜だけ光る。-1 より小さくすると、夜だけ あたたかい窓明かりの色で光る。
  */
 const clear = new Map();
 export function mat(color, { glow = 0, opacity = 1 } = {}) {

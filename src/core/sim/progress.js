@@ -29,6 +29,7 @@ export class Progress {
     this.sales = new Map(); // お店の名札（shopKey）→ きょうの売上
     this.helped = emptyHelped(); // きょう たすけた回数
     this.closing = null; // 終電のあとの、お店ごとの収支（shopRows）
+    this.rushes = 0; // きょう出た おしごとラッシュの回数
   }
 
   load(d) {
@@ -52,15 +53,19 @@ export class Progress {
         .map((r) => ({ part: r.part, no: num(r.no, 0), floor: Number.isInteger(r.floor) ? r.floor : 0, sales: num(r.sales, 0), upkeep: num(r.upkeep, 0), profit: num(r.sales, 0) - num(r.upkeep, 0) }));
     }
     this.goal = d.goal === "elevator" ? d.goal : null;
+    this.rushes = num(d.rushes, 0);
     this.rank = this.rankFor(this.smiles);
   }
 
   serialize() {
-    const { smiles, day, trains, stats, helped, helpedTotal, closing, goal } = this;
+    const { smiles, day, trains, stats, helped, helpedTotal, closing, goal, rushes } = this;
     // 検証モードの 99999 は保存せず、本当の持ち数を残す。
     const coins = this.testMode ? this.realCoins : this.coins;
-    return { coins, smiles, day, trains, stats, rank: this.rankName, sales: [...this.sales], helped, helpedTotal, closing, goal };
+    return { coins, smiles, day, trains, stats, rank: this.rankName, sales: [...this.sales], helped, helpedTotal, closing, goal, rushes };
   }
+
+  /** 階級の番号 unlock で解禁されるものを、もう使えるか。検証モードなら全部使える。 */
+  canUse(unlock = 0) { return this.testMode || this.rank >= unlock; }
 
   rankFor(smiles) { return this.config.ranks.findLastIndex((r) => smiles >= r.min); }
   get rankName() { return this.config.ranks[this.rank].name; }

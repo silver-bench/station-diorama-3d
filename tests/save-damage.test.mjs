@@ -32,7 +32,7 @@ test("重なる行は、先の1つだけ残す", () => {
 });
 
 test("最上階をこえる階段と、床のない物は捨てる", () => {
-  assert.deepEqual(load([["stairs_std", 1, 2, 2, 0, 40]]), []);
+  assert.deepEqual(load([["stairs_std", 2, 2, 2, 0, 40]]), []);
   assert.deepEqual(load([["bench_std", 0, 2, 2, 0, 30]]), []);
   assert.equal(load([["stairs_std", 0, 2, 2, 0, 40]]).length, 1);
 });

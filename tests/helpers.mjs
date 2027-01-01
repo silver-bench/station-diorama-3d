@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CONFIG } from "../src/core/config.js";
 import { EventBus } from "../src/core/events.js";
+import { Fleet } from "../src/core/fleet.js";
+import { KanjiBook } from "../src/core/kanji.js";
 import { Progress } from "../src/core/sim/progress.js";
 import { Simulation } from "../src/core/sim/simulation.js";
 import { Catalog } from "../src/core/world/catalog.js";
@@ -15,6 +17,10 @@ export { CONFIG, EventBus, Progress, StationMap };
 const json = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8"));
 export const catalog = new Catalog(json("../data/parts_catalog.json"));
 export const preset = json("../data/preset_station.json");
+export const kanjiJson = json("../data/kanji_grade1.json");
+export const trainsJson = json("../data/trains_catalog.json");
+export const newFleet = () => new Fleet(trainsJson, catalog.rails.map((p) => p.id), CONFIG.train);
+export const newBook = () => new KanjiBook(kanjiJson, CONFIG);
 
 export function seeded(seed) {
   return () => {
@@ -30,7 +36,7 @@ export function setup({ seed = 1, config = CONFIG, autoDay = true } = {}) {
   map.loadPreset(preset);
   const bus = new EventBus();
   const progress = new Progress(config, bus);
-  const sim = new Simulation({ map, progress, bus, config, random: seeded(seed) });
+  const sim = new Simulation({ map, progress, bus, config, random: seeded(seed), fleet: newFleet(), book: newBook() });
   const log = { thanks: 0, worry: {}, gate: 0, dayEnd: 0 };
   bus.on("thanks", () => log.thanks++);
   bus.on("gate:pass", () => log.gate++);
@@ -69,7 +75,7 @@ export function assertOutside(map, sim) {
   for (const d of o.descents) {
     for (const c of rectCells(d.rect)) {
       if (!grid.inBounds(c.x, c.z)) { assert.ok(o.isSidewalk(c.x, c.z), `${d.kind} が歩道の外 ${tag(c)}`); continue; }
-      for (const f of grid.levels) assert.ok(!map.floorAt(f, c.x, c.z) && !map.objectAt(f, c.x, c.z), `${d.kind} が ${f}階のものにめりこむ ${tag(c)}`);
+      for (const f of grid.levels.filter((v) => v <= d.f)) assert.ok(!map.floorAt(f, c.x, c.z) && !map.objectAt(f, c.x, c.z), `${d.kind} が ${f}階のものにめりこむ ${tag(c)}`);
       assert.ok(!o.deck.has(`${c.x},${c.z}`), `${d.kind} とデッキがかさなる ${tag(c)}`);
     }
     for (const c of rectCells(d.landing)) assert.ok(o.isSidewalk(c.x, c.z) && !o.reserved.has(`${c.x},${c.z}`), `${d.kind} の着地が歩道ではない ${tag(c)}`);

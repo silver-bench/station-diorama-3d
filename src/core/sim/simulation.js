@@ -1,27 +1,39 @@
+import { Fleet } from "../fleet.js";
+import { KanjiBook } from "../kanji.js";
 import { NavGraph } from "../world/navGraph.js";
 import { frontCells } from "../world/grid.js";
 import { Outside } from "../world/outside.js";
+import { Town } from "../world/town.js";
 import { ElevatorSystem } from "./elevators.js";
 import { PassengerSystem } from "./passengers.js";
+import { RushSystem } from "./rush.js";
 import { ServiceSystem } from "./service.js";
 import { shopRows } from "./shops.js";
+import { TrafficSystem } from "./traffic.js";
 import { TrainSystem } from "./trains.js";
 
 const MAX_STEP = 0.05;
 
-/** 駅の運営シミュレーション全体。描画にも DOM にも依存しない。 */
+/** 駅の運営シミュレーション全体。描画にも DOM にも依存しない。fleet（車両）と book（かんじ図鑑）は省略できる。 */
 export class Simulation {
-  constructor({ map, progress, bus, config, random }) {
+  constructor({ map, progress, bus, config, random, fleet = new Fleet(null, map.catalog.rails.map((p) => p.id), config.train), book = new KanjiBook(null, config) }) {
     this.map = map;
     this.progress = progress;
     this.bus = bus;
     this.config = config;
+    this.fleet = fleet;
+    this.book = book;
+    // 3F は昇進で開く。検証モードなどで先に作った駅では、作ったところまで使える。
+    map.openTop = () => Math.max(map.usedTop, ...config.floors.filter((f) => progress.canUse(f.unlock)).map((f) => f.level));
     this.nav = new NavGraph(map);
     this.outside = new Outside(map, config);
-    this.trains = new TrainSystem(map, config, bus);
+    this.town = new Town(map, this.outside, progress, config);
+    this.trains = new TrainSystem(map, config, bus, fleet);
+    this.traffic = new TrafficSystem(this.town, this.trains, config);
     this.elevators = new ElevatorSystem(map, config);
     this.passengers = new PassengerSystem({ map, nav: this.nav, outside: this.outside, trains: this.trains, elevators: this.elevators, progress, bus, config, random });
-    this.service = new ServiceSystem({ passengers: this.passengers, trains: this.trains, progress, nav: this.nav, bus, config, random });
+    this.service = new ServiceSystem({ passengers: this.passengers, trains: this.trains, progress, nav: this.nav, book, bus, config, random });
+    this.rush = new RushSystem({ trains: this.trains, progress, book, bus, config, random });
     this.time = 0;
     // 走っている電車も数えて、1日の本数をこえる電車は出さない。最後の電車が出たとき、ほかの電車は残らない。
     this.trains.canStart = () => progress.trains + this.trains.trains.filter((t) => t.phase !== "away").length < config.day.trainsPerDay;
@@ -32,6 +44,8 @@ export class Simulation {
   mapChanged() {
     this.nav.rebuild();
     this.outside.refresh();
+    this.town.refresh();
+    this.traffic.refresh();
     this.trains.refresh();
     this.elevators.refresh();
     this.passengers.onMapChanged();
@@ -46,6 +60,15 @@ export class Simulation {
     this.elevators.cars.clear();
     this.mapChanged();
     this.service.begin();
+    this.rush.begin();
+  }
+
+  /** 漢字の問題に正解した。図鑑に入れ、10字ごとのボーナスを払う。char がなければ null。 */
+  learn(char) {
+    if (!char) return null;
+    const stamp = this.book.collect(char);
+    if (stamp.bonus) this.progress.adjustCoins(stamp.bonus);
+    return stamp;
   }
 
   /** 終電が出たあと。お店の収支をしめる。お客さんも電車もいなくなり、駅は夜になる。 */
@@ -89,7 +112,8 @@ export class Simulation {
   /** いまの駅でつながっていないところ。師匠の助言に使う。 */
   problems() {
     const out = [];
-    if (!this.trains.trains.length) out.push("no_track");
+    if (this.map.mixedRows().length) out.push("rail_mixed");
+    else if (!this.trains.trains.length) out.push("no_track");
     else if (!this.trains.waitSlots().length) out.push("no_edge");
     if (!this.passengers.exitGoals().length) out.push("no_exit");
     return out;
@@ -113,6 +137,8 @@ export class Simulation {
       this.elevators.update(h);
       this.passengers.update(h);
       this.service.update();
+      this.rush.update(h);
+      this.traffic.update(h);
       // 乗客や電車をたどっている途中で変えないよう、1歩が終わってから反映する。
       this.syncArea();
       if (this.wasOpen && this.progress.dayDone) return this.closeDay();

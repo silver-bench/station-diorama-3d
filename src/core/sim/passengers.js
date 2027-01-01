@@ -25,6 +25,7 @@ export class PassengerSystem {
     this.spawnT = 0;
     this.rush = this.cfg.openingRush;
     trains.onAlight = (train, door) => this.spawnAlighter(train, door);
+    trains.onRefit = (train) => { for (const p of this.list) if (p.goal?.slot?.train === train) p.replan = true; };
     nav.penalty = (link) => {
       if (link.kind !== "gate") return 0;
       const g = this.gates.get(link.pid);

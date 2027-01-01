@@ -1,7 +1,9 @@
 import { timeText } from "../core/sim/quests.js";
 import { el } from "./dom.js";
+import { kanjiBook, kanjiStamp } from "./kanjiCard.js";
 import { questBody } from "./questCard.js";
 import { reportBody } from "./reportCard.js";
+import { trainPicker } from "./trainCard.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -27,6 +29,9 @@ export class UI {
     $("menuBtn").onclick = () => handlers.menu();
     $("dailyBtn").onclick = () => handlers.daily();
     $("finishBtn").onclick = () => handlers.finish();
+    $("rushBtn").onclick = () => handlers.rush();
+    $("tourBtn").onclick = () => handlers.tour();
+    for (const b of $("groups").children) b.onclick = () => handlers.group(b.dataset.group);
     $("master").onclick = () => this.say(this.lastWords);
     // iPad のページ拡大を止める。
     document.addEventListener("gesturestart", (e) => e.preventDefault());
@@ -39,11 +44,30 @@ export class UI {
     $("cards").replaceChildren(...catalog.parts.map((part) => {
       const b = el("button", { type: "button", className: "part", onclick: () => this.on.part(part.id) },
         el("img", { src: icons.get(part.id), alt: "" }), el("b", { textContent: part.name }),
-        el("span", { textContent: part.cost ? `🪙${part.cost}` : "ただ" }),
+        el("span"),
         ...(part.upkeep ? [el("small", { textContent: `じゅんびひ ${part.upkeep}` })] : []));
-      this.parts.set(part.id, { b, cost: part.cost });
+      b.dataset.part = part.id;
+      this.parts.set(part.id, { b, cost: part.cost, part });
       return b;
     }));
+    this.setGroup("all");
+  }
+
+  /** パーツバーの しゅるい（"all" / "rail" / "build"）。 */
+  setGroup(group) {
+    for (const b of $("groups").children) b.setAttribute("aria-pressed", b.dataset.group === group);
+    for (const { b, part } of this.parts.values()) b.hidden = group !== "all" && part.group !== group;
+    $("cards").scrollLeft = 0;
+  }
+
+  /** まだ使えないパーツと階に、かぎをつける。canUse は、解禁の階級の番号を受け取る関数。openTop は、開いているいちばん上の階。 */
+  setLocks(canUse, openTop) {
+    for (const { b, cost, part } of this.parts.values()) {
+      const locked = !canUse(part.unlock);
+      b.classList.toggle("locked", locked);
+      b.querySelector("span").textContent = locked ? `🔒 ${this.config.ranks[part.unlock].name.split(" ").at(-1)}` : cost ? `🪙${cost}` : "ただ";
+    }
+    for (const b of $("floors").children) b.classList.toggle("locked", Number(b.dataset.view) > openTop);
   }
 
   // ---- 表示の更新 ----
@@ -51,12 +75,13 @@ export class UI {
   setMode(mode) {
     for (const b of document.querySelectorAll("#modes button")) b.setAttribute("aria-pressed", b.dataset.mode === mode);
     $("build").hidden = mode !== "place";
+    $("tourBtn").hidden = mode !== "look";
   }
 
   setUndo(can) { $("undoBtn").disabled = !can; }
 
   /**
-   * かいてんボタンの上の「いまの むき」。facing は { rot, axis, auto } か、向きのないパーツなら null。
+   * かいてんボタンの上の「いまの むき」。パーツの絵は render/facingGuide.js が描く。facing は { rot, axis, auto } か、向きのないパーツなら null。
    * axis は、たてか よこかだけのパーツ（線路）。auto は、線路のほうへ自動で向くとき。
    */
   setFacing(facing) {
@@ -67,19 +92,6 @@ export class UI {
     e.classList.toggle("axis", facing.axis);
     e.classList.toggle("auto", facing.auto);
     e.dataset.rot = facing.rot;
-  }
-
-  /** 矢印を、いまのカメラから見た向きへ回す。まわり道をせずに、近いほうへ回る。 */
-  turnFacing({ yaw, tilt }, dt) {
-    if (!this.facing) return;
-    // rot は上から見て左回りに 90 度ずつで、0 が手前（+Z）。画面では、上が 0 度で右回り。
-    const to = Math.PI - this.facing.rot * (Math.PI / 2) + yaw;
-    this.angle ??= to;
-    const diff = Math.atan2(Math.sin(to - this.angle), Math.cos(to - this.angle));
-    this.angle += diff * Math.min(1, dt * 11);
-    const lean = Math.min(tilt, 0.8);
-    const css = `perspective(260px) rotateX(${lean.toFixed(3)}rad) rotateZ(${this.angle.toFixed(3)}rad)`;
-    if (css !== this.facingCss) $("facing").querySelector("svg").style.transform = this.facingCss = css;
   }
 
   /** ドラッグ中の合計コイン。指でかくれないよう、少し上に出す。null なら消す。 */
@@ -132,6 +144,28 @@ export class UI {
     $("eyeBack").hidden = !on;
   }
 
+  /** かんしょうモード。title があれば、ほかの部品をかくして、しばらく名前と戻りかたを出す。null で終わり。 */
+  setTour(title) {
+    $("hud").hidden = !!title;
+    const e = $("tourHint");
+    clearTimeout(this.tourTimer);
+    e.hidden = !title;
+    if (!title) return;
+    e.firstElementChild.textContent = title;
+    e.classList.remove("quiet");
+    this.tourTimer = setTimeout(() => e.classList.add("quiet"), 5000);
+  }
+
+  tourMenu() {
+    return this.modal(
+      [el("h2", { textContent: "🎬 かんしょう" }), el("p", { textContent: "きみの えきと まちを、えいがみたいに ながめよう。" })],
+      [{ label: "🎥 ぐるっと おまかせ", value: "orbit", style: "wide" }, { label: "🚃 でんしゃを おいかける", value: "chase", style: "wide" }, { label: "とじる", value: null, style: "plain" }],
+    );
+  }
+
+  /** おしごとラッシュのボタン。ゲームを止めず、画面のはしに出すだけ。 */
+  setRush(on) { $("rushBtn").hidden = !on; }
+
   setProgress(p) {
     this.number("coins", p.coins);
     this.number("smiles", p.smiles);
@@ -179,7 +213,7 @@ export class UI {
     t.style.top = "";
     const left = (innerWidth - t.offsetWidth) / 2, right = left + t.offsetWidth;
     let top = parseFloat(getComputedStyle(t).top);
-    for (const e of [$("news"), $("status"), $("master"), ...$("right").querySelectorAll("button")]) {
+    for (const e of [$("news"), $("status"), $("master"), $("rushBtn"), ...$("right").querySelectorAll("button")]) {
       const r = e.getBoundingClientRect();
       if (r.width && r.left < right && left < r.right) top = Math.max(top, r.bottom + 10);
     }
@@ -218,9 +252,10 @@ export class UI {
     const m = this.modals[0];
     $("modal").hidden = !m;
     if (!m) return;
-    const row = el("div", { className: "buttons" }, ...m.buttons.map(({ label, value, style = "" }) => el("button", {
+    // onclick があるボタンは、カードを閉じずに中身だけを変える。
+    const row = el("div", { className: "buttons" }, ...m.buttons.map(({ label, value, style = "", onclick }) => el("button", {
       type: "button", textContent: label, className: style,
-      onclick: () => { this.modals.shift(); this.showModal(); m.resolve(value); },
+      onclick: onclick ?? (() => { this.modals.shift(); this.showModal(); m.resolve(value); }),
     })));
     $("card").replaceChildren(...m.body, row);
     $("card").scrollTop = 0;
@@ -242,6 +277,7 @@ export class UI {
       m.body = [
         el("div", { className: "big", textContent: "😊🎉" }), el("h2", { textContent: "せいかい！ ありがとう！" }),
         el("p", { className: "reward", textContent: `🪙＋${result.coins}　😊＋${result.smiles}` }),
+        ...(result.stamp ? [kanjiStamp(result.stamp)] : []),
         ...(result.needsElevator ? [this.talk("この えきには まだ エレベーターが ないんだ。エレベーターを おいて あげよう！ つぎの もくひょうに したよ。")] : []),
       ];
       m.buttons = [{ label: "どういたしまして！", value: result }];
@@ -252,9 +288,57 @@ export class UI {
     return done;
   }
 
+  /**
+   * おしごとラッシュ。1枚のカードの中で、3問をつづけて出す。next() はいまの問題 { quest, no, total }、answer(value) は答え合わせ。
+   * 3問できたら結果を、「あとで」なら null を返す。
+   */
+  rush(next, answer) {
+    const later = { label: "あとで", value: null, style: "plain" };
+    const done = this.modal([], [later]);
+    const m = this.modals.at(-1);
+    const steps = (no, total) => el("div", { className: "rushSteps" }, el("b", { textContent: `🔔 おしごとラッシュ ${no}／${total}` }),
+      ...Array.from({ length: total }, (_, i) => el("i", { className: i < no - 1 ? "done" : i === no - 1 ? "now" : "" })));
+    const draw = () => { if (this.modals[0] === m) this.showModal(); };
+    const ask = () => {
+      const { quest, no, total } = next();
+      m.body = [steps(no, total), ...questBody(quest, "normal", { answer, solved: (r) => solved(r, no, total), talk: (text, face) => this.talk(text, face) })];
+      m.buttons = [later];
+      draw();
+    };
+    const solved = (result, no, total) => {
+      const stamp = result.stamp ? [kanjiStamp(result.stamp)] : [];
+      if (result.done) {
+        m.body = [el("div", { className: "big", textContent: "🎊🏅🎊" }), el("h2", { textContent: "ラッシュ クリア！" }), el("p", { className: "strong", textContent: "3もん ぜんぶ できたね！" }),
+          el("p", { className: "reward", textContent: `🪙＋${result.coins}　😊＋${result.smiles}` }), ...stamp];
+        m.buttons = [{ label: "やったー！", value: result }];
+        return draw();
+      }
+      m.body = [steps(no + 1, total), el("div", { className: "big", textContent: "⭕" }), el("h2", { textContent: "せいかい！" }), ...stamp];
+      m.buttons = [later, { label: "つぎの もんだいへ", onclick: ask }];
+      draw();
+    };
+    ask();
+    return done;
+  }
+
+  // ---- かんじずかん・でんしゃを かえる ----
+
+  kanji(book) { return this.modal(kanjiBook(book), [{ label: "とじる", value: null, style: "plain" }]); }
+
+  /** 10字あつまったお祝い。 */
+  kanjiBonus({ count, total, bonus }, comment) {
+    return this.modal(
+      [el("div", { className: "big", textContent: count === total ? "🏆📖🏆" : "🎉📖🎉" }), el("h2", { textContent: `かんじ ${count}じ たっせい！` }),
+        el("p", { className: "reward", textContent: `🪙＋${bonus}` }), this.talk(comment)],
+      [{ label: "やったー！", value: true }],
+    );
+  }
+
+  trains(lines, icons, choose) { return this.modal(trainPicker(lines, icons, choose), [{ label: "とじる", value: null, style: "plain" }]); }
+
   confirmReset() {
     return this.modal(
-      [el("h2", { textContent: "さいしょから はじめる？" }), this.talk("いまの えきと コインと えがおが、ぜんぶ さいしょに もどるよ。いいかな？")],
+      [el("h2", { textContent: "さいしょから はじめる？" }), this.talk("いまの えきと コインと えがおが、ぜんぶ さいしょに もどるよ。（かんじずかんは のこるよ）いいかな？")],
       [{ label: "はい、もどす", value: true, style: "danger" }, { label: "やめる", value: false, style: "plain" }],
     );
   }
@@ -267,6 +351,8 @@ export class UI {
     const done = this.modal(
       [el("h2", { textContent: "⚙️ メニュー" }), mute],
       [
+        { label: "📖 かんじずかん", value: "kanji", style: "wide" },
+        { label: "🚃 でんしゃを かえる", value: "trains", style: "wide" },
         { label: "🎥 カメラを なおす", value: "home", style: "wide" },
         { label: "📋 データひきつぎ", value: "transfer", style: "wide" },
         { label: "🌱 さいしょから", value: "reset", style: "wide" },
@@ -319,10 +405,12 @@ export class UI {
     return this.modal([el("h2", { textContent: title }), this.talk(text)], [{ label: "わかった", value: true }]);
   }
 
-  rankUp(name, comment) {
+  /** news は、新しくできるようになったこと。 */
+  rankUp(name, comment, news = []) {
     return this.modal(
       [el("div", { className: "big", textContent: "🎉🎖️🎉" }), el("h2", { textContent: `「${name}」に しょうしん！` }),
-        el("p", { className: "strong", textContent: "🚧 こうじが おわって、えきが ひろがったよ！" }), this.talk(comment)],
+        el("p", { className: "strong", textContent: "🚧 こうじが おわって、えきが ひろがったよ！" }),
+        ...(news.length ? [el("ul", { className: "unlocks" }, ...news.map((text) => el("li", { textContent: text })))] : []), this.talk(comment)],
       [{ label: "やったー！", value: true }],
     );
   }
