@@ -10,6 +10,7 @@ import { PlacementPreview, StationView } from "./render/stationView.js";
 import { createGridLines, createWorld } from "./render/world.js";
 import { Progress } from "./core/sim/progress.js";
 import { Simulation } from "./core/sim/simulation.js";
+import { DebugHud } from "./ui/debugHud.js";
 import { PointerInput, hitLevel } from "./ui/input.js";
 import { REASONS } from "./ui/texts.js";
 import { UI } from "./ui/ui.js";
@@ -411,7 +412,9 @@ class Game {
     }
     this.view.update(dt, t / 1000);
     this.rig.update(dt);
+    this.hud?.begin();
     this.renderer.render(this.scene, this.rig.camera);
+    this.hud?.end();
   }
 
   checkProblems(dt) {
@@ -430,7 +433,10 @@ try {
   ]);
   const game = new Game({ catalogJson, preset, lines });
   await game.init();
-  if (new URLSearchParams(location.search).has("debug")) window.game = game;
+  if (new URLSearchParams(location.search).get("debug") === "1") {
+    game.hud = new DebugHud(game.renderer, game.audio);
+    window.game = game;
+  }
 } catch (e) {
   console.error(e);
   ui.textContent = "よみこめなかったよ。もういちど ひらいてね";
