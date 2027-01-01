@@ -3,6 +3,7 @@ import { CONFIG } from "./core/config.js";
 import { AudioPlayer } from "./audio/audio.js";
 import { EventBus } from "./core/events.js";
 import { SaveStore } from "./core/save.js";
+import { decodeSave, encodeSave } from "./core/transfer.js";
 import { CameraRig } from "./render/cameraRig.js";
 import { PartLibrary } from "./render/partLibrary.js";
 import { PlacementPreview, StationView } from "./render/stationView.js";
@@ -78,6 +79,7 @@ class Game {
       home: () => this.rig.home(),
       mute: () => this.toggleMute(),
       reset: () => this.reset(),
+      menu: () => this.openMenu(),
     });
     this.ui.buildMenu(this.catalog, icons);
     new PointerInput(canvas, this.rig.camera, {
@@ -85,7 +87,9 @@ class Game {
       tap: (ray) => this.tap(ray),
       leave: () => this.preview.hide(),
     });
-    window.addEventListener("keydown", (e) => { if (e.key === "r" || e.key === "R") this.rotate(); });
+    window.addEventListener("keydown", (e) => {
+      if ((e.key === "r" || e.key === "R") && !e.target.closest?.("textarea")) this.rotate();
+    });
 
     this.bindEvents();
     this.resize();
@@ -356,7 +360,28 @@ class Game {
   save() {
     clearTimeout(this.saveTimer);
     this.saveTimer = null;
-    this.store.save({ placements: this.map.serialize(), progress: this.progress.serialize(), muted: this.audio.muted });
+    this.store.save(this.snapshot());
+  }
+
+  snapshot() { return { placements: this.map.serialize(), progress: this.progress.serialize(), muted: this.audio.muted }; }
+
+  // ---- データひきつぎ ----
+
+  async openMenu() {
+    this.audio.play("tap");
+    const choice = await this.ui.menu();
+    if (choice === "export") await this.ui.exportData(encodeSave(this.snapshot()));
+    else if (choice === "import") await this.importSave();
+  }
+
+  async importSave() {
+    const text = await this.ui.importData();
+    if (text === null) return;
+    const data = decodeSave(text);
+    if (!data) return this.ui.notice("よみこめなかったよ", "もじが たりないか、ちがっているみたいだ。ぜんぶ コピーできたか たしかめてね。");
+    if (!(await this.ui.confirmImport())) return;
+    if (!this.store.replace(data)) return this.ui.notice("ほぞん できなかったよ", "この ブラウザでは ほぞん できないみたいだ。");
+    location.reload();
   }
 
   resize() {

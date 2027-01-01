@@ -1,0 +1,22 @@
+// データひきつぎの文字列。「版の接頭辞 + UTF-8 の JSON を Base64 にしたもの」。
+import { VERSION } from "./save.js";
+
+const PREFIX = "EKIDIO1:";
+const MAX_LENGTH = 1_000_000;
+
+export function encodeSave(data) {
+  const bytes = new TextEncoder().encode(JSON.stringify({ version: VERSION, ...data }));
+  return PREFIX + btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
+}
+
+/** 読めない文字列は null。途中で入った空白や改行は無視する。 */
+export function decodeSave(text) {
+  try {
+    const code = String(text).replace(/\s+/g, "");
+    if (code.length > MAX_LENGTH || !code.startsWith(PREFIX)) return null;
+    const bytes = Uint8Array.from(atob(code.slice(PREFIX.length)), (c) => c.charCodeAt(0));
+    const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    const ok = data?.version === VERSION && Array.isArray(data.placements) && typeof data.progress === "object" && data.progress !== null;
+    return ok ? { placements: data.placements, progress: data.progress, muted: !!data.muted } : null;
+  } catch { return null; }
+}

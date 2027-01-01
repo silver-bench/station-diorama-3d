@@ -28,10 +28,12 @@ export class UI {
     $("homeBtn").onclick = () => handlers.home();
     $("muteBtn").onclick = () => handlers.mute();
     $("resetBtn").onclick = () => handlers.reset();
+    $("menuBtn").onclick = () => handlers.menu();
     $("master").onclick = () => this.say(this.lastWords);
     // iPad のページ拡大を止める。
     document.addEventListener("gesturestart", (e) => e.preventDefault());
-    document.addEventListener("contextmenu", (e) => e.preventDefault());
+    // 文字の入力らんでは、はりつけのメニューを使えるようにする。
+    document.addEventListener("contextmenu", (e) => { if (!e.target.closest("textarea")) e.preventDefault(); });
   }
 
   buildMenu(catalog, icons) {
@@ -146,6 +148,50 @@ export class UI {
       [el("h2", { textContent: "さいしょから はじめる？" }), this.talk("いまの えきと コインと えがおが、ぜんぶ さいしょに もどるよ。いいかな？")],
       [{ label: "はい、もどす", value: true, style: "danger" }, { label: "やめる", value: false, style: "plain" }],
     );
+  }
+
+  // ---- データひきつぎ ----
+
+  menu() {
+    return this.modal(
+      [el("h2", { textContent: "データひきつぎ" }), el("p", { textContent: "べつの きかいや ホームがめんの アプリに、えきを うつせるよ。" })],
+      [{ label: "📤 かきだす", value: "export" }, { label: "📥 よみこむ", value: "import" }, { label: "とじる", value: null, style: "plain" }],
+    );
+  }
+
+  exportData(code) {
+    const area = el("textarea", { className: "code", value: code, readOnly: true, rows: 5 });
+    const note = el("p", { textContent: "この もじを ぜんぶ コピーして、とっておいてね。" });
+    const select = () => { area.focus(); area.select(); area.setSelectionRange(0, code.length); };
+    const copy = el("button", { type: "button", className: "pill copy", textContent: "📋 コピーする" });
+    // iPad Safari では、コピーはタップの処理の中でそのまま呼ぶ。
+    copy.onclick = () => {
+      const failed = () => { select(); note.textContent = "コピーできなかったよ。わくの なかを ながおしして コピーしてね。"; };
+      if (!navigator.clipboard?.writeText) return failed();
+      navigator.clipboard.writeText(code).then(() => { note.textContent = "コピーしたよ！"; }, failed);
+    };
+    return this.modal([el("h2", { textContent: "📤 かきだす" }), note, area, copy], [{ label: "とじる", value: true, style: "plain" }]);
+  }
+
+  /** はりつけた文字列を返す。やめたら null。 */
+  async importData() {
+    const area = el("textarea", { className: "code", rows: 5, placeholder: "ここに はりつけてね", spellcheck: false, autocapitalize: "off", autocomplete: "off" });
+    const ok = await this.modal(
+      [el("h2", { textContent: "📥 よみこむ" }), area],
+      [{ label: "よみこむ", value: true }, { label: "やめる", value: false, style: "plain" }],
+    );
+    return ok ? area.value : null;
+  }
+
+  confirmImport() {
+    return this.modal(
+      [el("h2", { textContent: "うわがき する？" }), this.talk("いまの えきと コインと えがおは きえて、よみこんだ データに かわるよ。いいかな？")],
+      [{ label: "はい、よみこむ", value: true, style: "danger" }, { label: "やめる", value: false, style: "plain" }],
+    );
+  }
+
+  notice(title, text) {
+    return this.modal([el("h2", { textContent: title }), this.talk(text)], [{ label: "わかった", value: true }]);
   }
 
   rankUp(name, comment) {
