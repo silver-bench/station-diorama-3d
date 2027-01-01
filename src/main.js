@@ -53,8 +53,8 @@ class Game {
     if (saved) {
       this.map.loadPlacements(saved.placements);
       this.progress.load(saved.progress ?? {});
-      this.audio.muted = !!saved.muted;
     } else this.map.loadPreset(this.preset);
+    this.audio.setMuted(!!saved?.muted);
 
     this.sim = new Simulation({ map: this.map, progress: this.progress, bus: this.bus, config: CONFIG });
     const canvas = document.getElementById("view");
@@ -334,7 +334,8 @@ class Game {
   // ---- 保存など ----
 
   toggleMute() {
-    this.audio.muted = !this.audio.muted;
+    this.audio.setMuted(!this.audio.muted);
+    this.audio.unlock(); // ボタンの処理の中なので、ここで作れる
     this.ui.setMuted(this.audio.muted);
     this.audio.play("tap");
     this.requestSave();
