@@ -10,24 +10,14 @@ export class TrainSystem {
     this.trains = [];
     /** 降車客を出す処理。PassengerSystem が登録する。 */
     this.onAlight = () => {};
+    /** 次の電車を出してよいか。1日の本数を数える Simulation が登録する。 */
+    this.canStart = () => true;
     this.refresh();
   }
 
   /** 線路の変更を反映する。走っている電車はそのまま残す。 */
   refresh() {
-    const { grid } = this.map;
-    const found = [];
-    for (const f of grid.levels) {
-      for (let z = 0; z < grid.depth; z++) {
-        let full = true;
-        for (let x = 0; x < grid.width && full; x++) {
-          const pl = this.map.floorAt(f, x, z);
-          full = !!pl && this.map.part(pl).behavior === "rail" && pl.rot % 2 === 0; // たて向きの線路は走れない
-        }
-        if (full) found.push({ f, z });
-      }
-    }
-    this.trains = found.map((t, i) => this.trains.find((o) => o.f === t.f && o.z === t.z) ?? this.create(t, i));
+    this.trains = this.map.railRows().map((t, i) => this.trains.find((o) => o.f === t.f && o.z === t.z) ?? this.create(t, i));
     for (const t of this.trains) if (t.phase === "away") this.locate(t);
   }
 
@@ -44,9 +34,19 @@ export class TrainSystem {
     for (let x = 0; x < grid.width; x++) for (const s of [-1, 1]) if (this.isEdge(t.f, x, t.z + s)) xs.push(grid.worldX(x));
     const { cars, carLength, doorOffsets } = this.cfg;
     const half = (cars * carLength) / 2;
-    const limit = Math.max(0, Math.floor(grid.width / 2 - half));
     const mid = xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0;
-    t.stopX = Math.max(-limit, Math.min(limit, Math.round(mid)));
+    // ドアの前にホームがいちばん多い位置。同じならホームの中央に近いほう（広いマップで、はなれたホームの間に止まらないように）。
+    const edges = new Set(xs);
+    const doorsAt = (x) => {
+      let n = 0;
+      for (let car = 0; car < cars; car++) for (const off of doorOffsets) if (edges.has(x - half + carLength * (car + 0.5) + off)) n++;
+      return n;
+    };
+    let best = -Infinity;
+    for (let x = Math.ceil(half - grid.originX); x <= grid.width - grid.originX - half; x++) {
+      const score = doorsAt(x) * 1000 - Math.abs(x - mid);
+      if (score > best) { best = score; t.stopX = x; }
+    }
     t.doors = [];
     for (let car = 0; car < cars; car++) {
       const cx = t.stopX - half + carLength * (car + 0.5);
@@ -92,7 +92,7 @@ export class TrainSystem {
       t.t += dt;
       if (t.phase === "away") {
         t.wait -= dt;
-        if (t.wait <= 0) {
+        if (t.wait <= 0 && this.canStart()) {
           this.locate(t);
           this.setPhase(t, "arriving");
           this.bus.emit("train:arriving", { train: t });

@@ -1,16 +1,82 @@
 import * as THREE from "three";
 
-const cache = new Map();
+// 描画回数を減らすため、不透明な仮モデルはすべて 1 つの材質 SOLID で描く。
+// 色は頂点カラー、もようは 1 枚の大きな画像（アトラス）の一部、光り方は頂点の glow で表す。
 
-/** 色ごとに使い回す材質。glow を付けると自分で光って見える。 */
-export function mat(color, { glow = 0, opacity = 1 } = {}) {
-  const key = `${color}|${glow}|${opacity}`;
-  if (!cache.has(key)) {
-    const m = new THREE.MeshLambertMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity >= 1 });
-    if (glow) { m.emissive = new THREE.Color(color); m.emissiveIntensity = glow; }
-    cache.set(key, m);
+const SIZE = 1024, GUTTER = 12;
+const atlas = document.createElement("canvas");
+atlas.width = atlas.height = SIZE;
+const ctx = atlas.getContext("2d");
+const atlasTexture = new THREE.CanvasTexture(atlas);
+atlasTexture.colorSpace = THREE.SRGBColorSpace;
+atlasTexture.anisotropy = 8;
+const shelf = { x: 0, y: 0, h: 0 };
+const regions = new Map();
+
+/** アトラスに絵を 1 つ足し、UV の範囲を返す。遠くで となりの絵がにじまないよう、ふちを引きのばして余白にする。 */
+function addRegion(w, h, draw) {
+  const W = w + GUTTER * 2, H = h + GUTTER * 2;
+  if (shelf.x + W > SIZE) Object.assign(shelf, { x: 0, y: shelf.y + shelf.h, h: 0 });
+  if (shelf.y + H > SIZE) throw new Error("アトラスがいっぱいです（materials.js の SIZE を大きくする）");
+  const x = shelf.x + GUTTER, y = shelf.y + GUTTER;
+  shelf.x += W;
+  shelf.h = Math.max(shelf.h, H);
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  draw(c.getContext("2d"), w, h);
+  for (const [sx, sw, dx, dw] of [[0, 1, x - GUTTER, GUTTER], [w - 1, 1, x + w, GUTTER], [0, w, x, w]]) {
+    for (const [sy, sh, dy, dh] of [[0, 1, y - GUTTER, GUTTER], [h - 1, 1, y + h, GUTTER], [0, h, y, h]]) ctx.drawImage(c, sx, sy, sw, sh, dx, dy, dw, dh);
   }
-  return cache.get(key);
+  atlasTexture.needsUpdate = true;
+  return { u: x / SIZE, v: 1 - (y + h) / SIZE, w: w / SIZE, h: h / SIZE };
+}
+
+const WHITE = addRegion(8, 8, (g, w, h) => { g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); });
+const PLAIN = { u: WHITE.u + WHITE.w / 2, v: WHITE.v + WHITE.h / 2, w: 0, h: 0 };
+
+/** 夜の度合い（0 = 昼、1 = 夜）。world.js が変える。 */
+export const NIGHT = { value: 0 };
+
+export const SOLID = new THREE.MeshLambertMaterial({ map: atlasTexture, vertexColors: true });
+SOLID.onBeforeCompile = (s) => {
+  s.uniforms.uNight = NIGHT;
+  s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute float glow;\nvarying float vGlow;")
+    .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGlow = glow;");
+  s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uNight;\nvarying float vGlow;")
+    .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (vGlow >= 0.0 ? vGlow * (1.0 + uNight * 0.7) : -vGlow * uNight);");
+};
+
+/**
+ * 塗り方。不透明なら SOLID に焼きこむための色（ShapeBuilder に渡す）、半透明なら Three.js の材質を返す。
+ * glow はいつも光る強さ。負の値にすると、夜だけ光る。
+ */
+const clear = new Map();
+export function mat(color, { glow = 0, opacity = 1 } = {}) {
+  if (opacity >= 1) return { color, glow, region: PLAIN };
+  const key = `${color}|${opacity}`;
+  if (!clear.has(key)) clear.set(key, new THREE.MeshLambertMaterial({ color, transparent: true, opacity, depthWrite: false }));
+  return clear.get(key);
+}
+
+export function textureMat(key, w, h, draw, glow = 0) {
+  if (!regions.has(key)) regions.set(key, { color: "#ffffff", glow, region: addRegion(w, h, draw) });
+  return regions.get(key);
+}
+
+const tint = new THREE.Color();
+/** 図形に、SOLID で使う色・UV・光り方を書きこむ。 */
+export function bake(geometry, { color, glow, region }) {
+  const n = geometry.attributes.position.count, uv = geometry.attributes.uv;
+  const colors = new Float32Array(n * 3);
+  tint.set(color);
+  for (let i = 0; i < n; i++) {
+    tint.toArray(colors, i * 3);
+    uv.setXY(i, region.u + uv.getX(i) * region.w, region.v + uv.getY(i) * region.h);
+  }
+  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  geometry.setAttribute("glow", new THREE.BufferAttribute(new Float32Array(n).fill(glow), 1));
+  return geometry;
 }
 
 export const COLORS = {
@@ -31,17 +97,6 @@ export function canvasTexture(w, h, draw) {
   return tex;
 }
 
-const texMats = new Map();
-export function textureMat(key, w, h, draw, glow = 0) {
-  if (!texMats.has(key)) {
-    const map = canvasTexture(w, h, draw);
-    const m = new THREE.MeshLambertMaterial({ map });
-    if (glow) { m.emissive = new THREE.Color("#ffffff"); m.emissiveMap = map; m.emissiveIntensity = glow; }
-    texMats.set(key, m);
-  }
-  return texMats.get(key);
-}
-
 export function fitText(g, text, x, y, maxWidth, size, weight = "bold") {
   do { g.font = `${weight} ${size}px ${FONT}`; } while (g.measureText(text).width > maxWidth && (size -= 2) > 8);
   g.textAlign = "center";
@@ -56,6 +111,7 @@ function fadedMaterial(m, opacity) {
   const key = `${m.uuid}|${opacity}`;
   if (!faded.has(key)) {
     const c = m.clone();
+    c.onBeforeCompile = m.onBeforeCompile; // clone() では引きつがれない
     c.transparent = true;
     c.opacity = m.opacity * opacity;
     c.depthWrite = false;
@@ -67,7 +123,7 @@ function fadedMaterial(m, opacity) {
 /** object 以下を半透明にする / 元に戻す。 */
 export function setFaded(object, on, opacity = 0.16) {
   object.traverse((o) => {
-    if (!o.isMesh) return;
+    if (!o.isMesh || o.userData.noFade) return;
     o.userData.solid ??= o.material;
     o.userData.casts ??= o.castShadow;
     const swap = (m) => (on ? fadedMaterial(m, opacity) : m);

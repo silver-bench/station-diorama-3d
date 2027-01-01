@@ -93,6 +93,27 @@ export class Builder {
   /** 消して返金する。消せるかどうかは、呼ぶ側が先に調べる。 */
   erase(pl, refund = pl.paid) { this.apply([pl], [], refund); }
 
+  /**
+   * from から to までの四角の中を、まとめて消す計画。{ ok, reason, floor, cells, targets, kept, refund } を返す。
+   * isProtected が true のもの（電車の通り道の線路など）は kept に入れて、消さない。
+   * 四角にかかる物とてすりも一緒に消えるので、「上に物がある床」は残らない。
+   */
+  eraseStroke(floor, from, to, { isProtected = () => false, refundOf = (pl) => pl.paid } = {}) {
+    const { map } = this;
+    const x0 = Math.min(from.x, to.x), x1 = Math.max(from.x, to.x), z0 = Math.min(from.z, to.z), z1 = Math.max(from.z, to.z);
+    const targets = [], kept = [];
+    for (const pl of map.within(floor, x0, z0, x1, z1)) (isProtected(pl) ? kept : targets).push(pl);
+    const cells = [];
+    for (const z of range(z0, z1, map.grid.depth)) for (const x of range(x0, x1, map.grid.width)) cells.push({ x, z });
+    return {
+      ok: targets.length > 0, reason: targets.length ? null : kept.length ? "routeRail" : "nothing",
+      floor, cells, targets, kept, refund: targets.reduce((sum, pl) => sum + refundOf(pl), 0),
+    };
+  }
+
+  /** 計画のとおりにまとめて消す。もどすの 1 回分になる。 */
+  eraseAll(plan) { if (plan.ok) this.apply(plan.targets, [], plan.refund); }
+
   apply(removed, items, coins) {
     const added = this.map.change(removed, items);
     // 検証モードではコインが減らないので、もどすときにも増やさない。

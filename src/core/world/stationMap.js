@@ -76,6 +76,42 @@ export class StationMap {
     return pl;
   }
 
+  // ---- 広さ ----
+
+  /** 端から端まで横向きの線路がつながった行 [{ f, z }]。電車が走る行になる。 */
+  railRows() {
+    const { grid } = this, rows = [];
+    for (const f of grid.levels) {
+      for (let z = 0; z < grid.depth; z++) {
+        let full = true;
+        for (let x = 0; x < grid.width && full; x++) {
+          const pl = this.floorAt(f, x, z);
+          full = !!pl && this.part(pl).behavior === "rail" && pl.rot % 2 === 0; // たて向きの線路は走れない
+        }
+        if (full) rows.push({ f, z });
+      }
+    }
+    return rows;
+  }
+
+  /**
+   * マップを広げる。せまくはしない。広がったら true。
+   * 電車が走っていた行は、新しい端まで線路をただでのばす（のばさないと、昇進したとたんに電車が来なくなる）。
+   */
+  expandTo({ width, depth }) {
+    const { grid } = this, old = grid.width;
+    if (width <= grid.width && depth <= grid.depth) return false;
+    const rows = this.railRows();
+    grid.resize({ width: Math.max(width, grid.width), depth: Math.max(depth, grid.depth) });
+    const rail = this.catalog.parts.find((p) => p.behavior === "rail");
+    for (const { f, z } of rows) {
+      const cells = Array.from({ length: grid.width - old }, (_, i) => ({ x: old + i, z }));
+      for (const s of this.railSegments(cells, 0, rail.size[0])) this.insert(rail.id, f, s.x, s.z, 0, 0, s.len === rail.size[0] ? undefined : s.len);
+    }
+    this.rebuild();
+    return true;
+  }
+
   // ---- 検索用の表 ----
 
   rebuild() {
@@ -244,6 +280,18 @@ export class StationMap {
     const pl = this.insert(partId, floor, x, z, rot, paid, len === full ? undefined : len);
     this.rebuild();
     return pl;
+  }
+
+  /** 四角の中のマスに少しでもかかっているもの（床・物・てすり）。 */
+  within(floor, x0, z0, x1, z1) {
+    const found = new Set();
+    for (let z = Math.max(0, z0); z <= Math.min(this.grid.depth - 1, z1); z++) {
+      for (let x = Math.max(0, x0); x <= Math.min(this.grid.width - 1, x1); x++) {
+        found.add(this.objectAt(floor, x, z)).add(this.floorAt(floor, x, z));
+        for (let dir = 0; dir < DIRS.length; dir++) found.add(this.edges.get(this.edgeKey(floor, x, z, dir)));
+      }
+    }
+    return [...found].filter(Boolean);
   }
 
   /** 消せない理由。消せるなら null。 */

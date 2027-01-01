@@ -1,15 +1,25 @@
 import * as THREE from "three";
-import { footprint, footprintCells, placementCenter, rotToRadians } from "../core/world/grid.js";
+import { DIRS, footprint, footprintCells, placementCenter, rotToRadians } from "../core/world/grid.js";
 import { pickBubbles } from "./bubblePick.js";
 import { BADGE_SIZE, createBadge, createCoinText } from "./bubbles.js";
-import { COLORS, mat, setFaded } from "./materials.js";
-import { createPersonMesh } from "./people.js";
-import { ShapeBuilder, toGroup } from "./shapeBuilder.js";
+import { COLORS, SOLID, canvasTexture, mat, setFaded } from "./materials.js";
+import { Crowd, personLook } from "./people.js";
+import { ShapeBuilder } from "./shapeBuilder.js";
 import { createTrain } from "./trainModel.js";
 
 const M4 = new THREE.Matrix4(), QT = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), S = new THREE.Vector3(), V = new THREE.Vector3();
 const EXTEND = 48; // マップの外へのばす線路の長さ
 const POP_TIME = 0.55;
+const POPUP_MAX = 8;
+const WHITE = new THREE.Color("#ffffff"), ERASE = new THREE.Color("#ff2a1f");
+const EULER = new THREE.Euler(0, 0, 0, "YXZ");
+
+/** 1 つの形だけの部品を作る。 */
+const shape = (draw) => {
+  const b = new ShapeBuilder();
+  draw(b);
+  return b.build()[0].geometry;
+};
 
 /** 1マス分の四角い枠。width は線の太さ。 */
 function frameGeometry(width) {
@@ -25,8 +35,8 @@ function screenPoint(camera, { x, y, z }) {
 
 /** 駅データとシミュレーションの状態を Three.js の表示に写す。状態は変更しない。 */
 export class StationView {
-  constructor(scene, map, library, sim, config, camera) {
-    Object.assign(this, { scene, map, library, sim, config, camera });
+  constructor(scene, map, library, sim, config, camera, world) {
+    Object.assign(this, { scene, map, library, sim, config, camera, world });
     this.grid = map.grid;
     this.levels = new Map();
     for (const level of this.grid.levels) this.levels.set(level, this.group());
@@ -34,6 +44,8 @@ export class StationView {
     this.actors = this.group();
     this.trains = new Map();
     this.people = new Map();
+    this.crowd = new Crowd(this.actors, config.passenger.max);
+    this.marked = new Set(); // 一括削除で赤くしているパーツの id
     this.gates = new Map();
     this.lifts = new Map();
     this.popups = [];
@@ -55,14 +67,18 @@ export class StationView {
 
   rebuild() {
     for (const g of [...this.levels.values(), this.verticals]) {
-      g.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
+      g.traverse((o) => {
+        if (o.isInstancedMesh) o.dispose();
+        if (o.userData.own) o.geometry.dispose();
+      });
       g.clear();
     }
+    this.marked = new Set();
     this.pickables = [];
     this.gates.clear();
     this.lifts.clear();
 
-    const batches = new Map();
+    const batches = new Map(), flaps = [], lifts = [];
     for (const pl of this.map.placements.values()) {
       const part = this.map.part(pl);
       const vertical = part.behavior === "vertical";
@@ -71,12 +87,16 @@ export class StationView {
       if (!batches.has(key)) batches.set(key, { part, layer: vertical ? this.verticals : this.levels.get(pl.floor), list: [] });
       batches.get(key).list.push(pl);
       if (!this.library.fromGlb.has(part.id)) {
-        if (part.gate === "ticket") this.addFlaps(part, pl);
-        if (part.link === "elevator") this.addLift(part, pl);
+        if (part.gate === "ticket") flaps.push(pl);
+        if (part.link === "elevator") lifts.push(pl);
       }
     }
     for (const b of batches.values()) this.addBatch(b);
+    this.addFlaps(flaps);
+    this.addLifts(lifts);
     this.addStructure();
+    this.addLights();
+    this.world.setArea(this.sim.progress.nextArea, this.sim.trains.trains.filter((t) => t.f === 0).map((t) => t.z));
     this.applyView();
   }
 
@@ -90,6 +110,7 @@ export class StationView {
       const m = new THREE.InstancedMesh(geometry, material, list.length);
       list.forEach((pl, i) => m.setMatrixAt(i, this.matrixOf(part, pl)));
       m.userData.pids = list.map((pl) => pl.id);
+      for (let i = 0; i < list.length; i++) m.setColorAt(i, WHITE); // 一括削除で赤くするため
       layer.add(m);
       return m;
     };
@@ -102,7 +123,7 @@ export class StationView {
     if (part.slot === "edge") {
       // 細いてすりもタップしやすいように、見えない当たり判定を足す。
       this.edgeHit ??= new THREE.BoxGeometry(0.96, 1.1, 0.22).translate(0, 0.6, 0.4);
-      const hit = make(this.edgeHit, mat("#ffffff"));
+      const hit = make(this.edgeHit, SOLID);
       hit.visible = false;
       this.pickables.push(hit);
     }
@@ -111,88 +132,179 @@ export class StationView {
   /** 土台・柱・マップ外の線路。配置データにはなく、見た目のためだけに補う。 */
   addStructure() {
     const { grid, map } = this;
-    const base = [], bare = [], pillars = [];
+    const base = [], pillars = [];
     for (let z = 0; z < grid.depth; z++) for (let x = 0; x < grid.width; x++) {
       const c = grid.center(0, x, z);
-      if (map.isFloor(0, x, z)) base.push([c.x, -1, c.z]);
-      else if (map.isOpening(0, x, z)) bare.push([c.x, -1, c.z]);
+      if (map.isFloor(0, x, z)) base.push([c.x, c.z, 0.8]);
+      else if (map.isOpening(0, x, z)) base.push([c.x, c.z, 1]);
       for (const f of grid.levels) {
         if (f < 1 || !map.isFloor(f, x, z) || map.floorAt(f - 1, x, z) || map.objectAt(f - 1, x, z)) continue;
         const corner = (dx, dz) => !map.isFloor(f, x + dx, z) && !map.isFloor(f, x, z + dz);
-        if (corner(-1, -1) || corner(1, -1) || corner(-1, 1) || corner(1, 1) || (x % 4 === 2 && z % 4 === 0)) pillars.push([f, c.x, grid.floorY(f - 1) - 1, c.z]);
+        if (corner(-1, -1) || corner(1, -1) || corner(-1, 1) || corner(1, 1) || (x % 4 === 2 && z % 4 === 0)) pillars.push([f, c.x, c.z]);
       }
     }
-    const put = (layer, geo, material, list, shadow) => {
-      if (!list.length) return;
-      const m = new THREE.InstancedMesh(geo, material, list.length);
-      list.forEach((p, i) => m.setMatrixAt(i, M4.makeTranslation(...p)));
-      m.receiveShadow = true;
-      m.castShadow = shadow;
-      layer.add(m);
-    };
     const H = this.config.floorHeight;
     this.geo ??= {
-      base: new THREE.BoxGeometry(1, 0.8, 1).translate(0, 0.4, 0),
-      bare: new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
-      pillar: new THREE.BoxGeometry(0.3, H + 0.8, 0.3).translate(0, (H + 0.8) / 2, 0),
+      base: shape((b) => b.box(mat("#aeb7bd"), 1, 1, 1)),
+      pillar: shape((b) => b.box(mat("#d8d2c4"), 0.3, H + 0.8, 0.3)),
+      rail: shape((b) => {
+        b.box(mat(COLORS.ballast), EXTEND, 0.14, 1.15);
+        for (let i = 0; i < EXTEND * 1.5; i++) b.box(mat(COLORS.sleeper), 0.24, 0.08, 0.92, -EXTEND / 2 + 0.33 + i / 1.5, 0.14);
+        for (const z of [-0.3, 0.3]) b.box(mat("#d5dde3"), EXTEND, 0.1, 0.07, 0, 0.22, z);
+      }),
     };
-    const ground = this.levels.get(0);
-    put(ground, this.geo.base, mat("#aeb7bd"), base, false);
-    put(ground, this.geo.bare, mat("#aeb7bd"), bare, false);
-    for (const f of grid.levels) put(this.levels.get(f), this.geo.pillar, mat("#d8d2c4"), pillars.filter((p) => p[0] === f).map((p) => p.slice(1)), true);
-
-    if (!this.outerRail) {
-      const b = new ShapeBuilder();
-      b.box(mat(COLORS.ballast), EXTEND, 0.14, 1.15);
-      for (let i = 0; i < EXTEND * 1.5; i++) b.box(mat(COLORS.sleeper), 0.24, 0.08, 0.92, -EXTEND / 2 + 0.33 + i / 1.5, 0.14);
-      for (const z of [-0.3, 0.3]) b.box(mat("#d5dde3"), EXTEND, 0.1, 0.07, 0, 0.22, z);
-      this.outerRail = b.build();
-    }
-    for (const t of this.sim.trains.trains) for (const s of [-1, 1]) {
-      const g = toGroup(this.outerRail);
-      g.position.set(s * (grid.width / 2 + EXTEND / 2), grid.floorY(t.f) - 1, grid.worldZ(t.z));
-      this.levels.get(t.f).add(g);
+    this.addInstances(this.levels.get(0), this.geo.base, base, ([x, z, h]) => M4.makeScale(1, h, 1).setPosition(x, -1, z));
+    for (const f of grid.levels) {
+      this.addInstances(this.levels.get(f), this.geo.pillar, pillars.filter((p) => p[0] === f), ([, x, z]) => M4.makeTranslation(x, grid.floorY(f - 1) - 1, z), true);
+      const ends = this.sim.trains.trains.filter((t) => t.f === f).flatMap((t) => [-grid.originX - EXTEND / 2, grid.width - grid.originX + EXTEND / 2].map((x) => [x, t.z]));
+      this.addInstances(this.levels.get(f), this.geo.rail, ends, ([x, z]) => M4.makeTranslation(x, grid.floorY(f) - 1, grid.worldZ(z)));
     }
   }
 
-  addFlaps(part, pl) {
-    const g = new THREE.Group();
-    const c = placementCenter(this.grid, part, pl);
-    g.position.set(c.x, c.y, c.z);
-    g.rotation.y = rotToRadians(pl.rot);
-    this.flapGeo ??= new THREE.BoxGeometry(0.29, 0.34, 0.05).translate(0.145, 0, 0);
-    const flaps = [-1, 1].map((s) => {
-      const f = new THREE.Mesh(this.flapGeo, mat(COLORS.red));
-      f.position.set(s * 0.31, 0.62, 0);
-      f.userData.s = s;
-      g.add(f);
-      return f;
+  /** 同じ形を 1 回でまとめて描く。list が空なら何もしない。 */
+  addInstances(layer, geometry, list, matrix, shadow = false) {
+    if (!list.length) return null;
+    const m = new THREE.InstancedMesh(geometry, SOLID, list.length);
+    list.forEach((o, i) => m.setMatrixAt(i, matrix(o)));
+    m.receiveShadow = true;
+    m.castShadow = shadow;
+    layer.add(m);
+    return m;
+  }
+
+  /**
+   * ホーム灯と、夜に床を照らす光。どちらも見た目だけで、配置データにはない。
+   * 光は本物の光源ではなく、床のマスの形に切った明るい絵を重ねる。光源を増やすと iPad で重くなるため。
+   */
+  addLights() {
+    const { grid, map } = this;
+    this.lampGeo ??= shape((b) => {
+      b.cyl(mat(COLORS.steelDark), 0.045, 2.9, 0, 0, 0).box(mat(COLORS.steelDark), 0.1, 0.07, 0.75, 0, 2.86, 0.3);
+      b.box(mat("#fff0c4", { glow: -1 }), 0.2, 0.09, 0.62, 0, 2.77, 0.34);
     });
-    this.levels.get(pl.floor).add(g);
-    this.gates.set(pl.id, { flaps, open: 0 });
+    this.poolMaterial ??= new THREE.MeshBasicMaterial({
+      map: canvasTexture(128, 128, (g) => {
+        const r = g.createRadialGradient(64, 64, 0, 64, 64, 63);
+        r.addColorStop(0, "rgb(255,196,112)"); r.addColorStop(0.45, "rgb(140,92,42)"); r.addColorStop(1, "rgb(0,0,0)");
+        g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+      }),
+      transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+    });
+    this.pools = [];
+    for (const f of grid.levels) {
+      const lamps = [], pools = [];
+      for (const pl of map.placements.values()) {
+        const part = map.part(pl);
+        if (pl.floor !== f && part.link !== "elevator") continue;
+        const c = placementCenter(grid, part, pl), { dx, dz } = DIRS[pl.rot];
+        if (part.boarding && (dz ? pl.x : pl.z) % 5 === 2 && !map.objectAt(f, pl.x, pl.z) && map.isWalkable(f, pl.x, pl.z)) {
+          lamps.push({ x: c.x - dx * 0.44, z: c.z - dz * 0.44, rot: pl.rot });
+          pools.push({ x: c.x, z: c.z, r: 3.4 });
+        } else if (part.gate) pools.push({ x: c.x, z: c.z, r: 3.2 });
+        else if (part.behavior === "shop" || part.link === "elevator") {
+          const [w, d] = footprint(part, pl.rot);
+          pools.push({ x: c.x + dx * (w / 2 + 0.3), z: c.z + dz * (d / 2 + 0.3), r: part.link ? 2.6 : 2.3 });
+        }
+      }
+      const layer = this.levels.get(f);
+      this.addInstances(layer, this.lampGeo, lamps, (l) => M4.makeRotationY(rotToRadians(l.rot)).setPosition(l.x, grid.floorY(f), l.z));
+      const geometry = this.poolGeometry(f, pools);
+      if (!geometry) continue;
+      const m = new THREE.Mesh(geometry, this.poolMaterial);
+      m.userData = { own: true, noFade: true, level: f };
+      m.renderOrder = 1;
+      layer.add(m);
+      this.pools.push(m);
+    }
   }
 
-  addLift(part, pl) {
-    const c = placementCenter(this.grid, part, pl);
-    const root = new THREE.Group();
-    root.position.set(c.x, 0, c.z);
-    root.rotation.y = rotToRadians(pl.rot);
-    const b = new ShapeBuilder();
-    b.box(mat("#e9d9b8"), 1.7, 0.08, 1.7, 0, -0.06, -0.02).box(mat("#fff3cf", { glow: 0.6 }), 1.7, 0.08, 1.7, 0, 2.45, -0.02);
-    b.box(mat("#dfe7ec"), 1.7, 2.4, 0.04, 0, 0, -0.84).bar(mat(COLORS.steelDark), 0.03, [-0.75, 0.9, -0.76], [0.75, 0.9, -0.76]);
-    const cabin = toGroup(b.build());
-    root.add(cabin);
-    this.doorGeo ??= new THREE.BoxGeometry(0.51, 2.2, 0.05).translate(0, 1.1, 0);
-    const doors = [];
-    for (const f of this.grid.levels) for (const s of [-1, 1]) {
-      const d = new THREE.Mesh(this.doorGeo, mat("#dce4ea"));
-      d.position.set(s * 0.26, this.grid.floorY(f), 0.9);
-      d.userData = { f, s };
-      root.add(d);
-      doors.push(d);
+  /** 光の円を、人の歩く床のマスだけに切りぬく。線路や空中にはみ出さない。 */
+  poolGeometry(f, pools) {
+    const { grid, map } = this, pos = [], uv = [], index = [];
+    const y = grid.floorY(f) + 0.03;
+    for (const { x, z, r } of pools) {
+      const a = grid.cellAt(x - r, z - r), b = grid.cellAt(x + r, z + r);
+      for (let cz = a.z; cz <= b.z; cz++) for (let cx = a.x; cx <= b.x; cx++) {
+        if (!map.isFloor(f, cx, cz) || map.isOpening(f, cx, cz)) continue;
+        const n = pos.length / 3, wx = grid.worldX(cx), wz = grid.worldZ(cz);
+        for (const [dx, dz] of [[-0.5, -0.5], [-0.5, 0.5], [0.5, 0.5], [0.5, -0.5]]) {
+          pos.push(wx + dx, y, wz + dz);
+          uv.push(0.5 + (wx + dx - x) / (2 * r), 0.5 + (wz + dz - z) / (2 * r));
+        }
+        index.push(n, n + 1, n + 2, n, n + 2, n + 3);
+      }
     }
-    this.verticals.add(root);
-    this.lifts.set(pl.id, { cabin, doors });
+    if (!index.length) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(index);
+    return g;
+  }
+
+  /** 改札の赤いバー。階ごとに 1 回で描く。 */
+  addFlaps(list) {
+    this.flapGeo ??= shape((b) => b.box(mat(COLORS.red), 0.29, 0.34, 0.05, 0.145, -0.17, 0));
+    for (const f of this.grid.levels) {
+      const here = list.filter((pl) => pl.floor === f);
+      const mesh = this.addInstances(this.levels.get(f), this.flapGeo, here.flatMap((pl) => [pl, pl]), () => M4.identity());
+      here.forEach((pl, i) => {
+        const base = new THREE.Matrix4().copy(this.matrixOf(this.map.part(pl), pl));
+        this.gates.set(pl.id, { mesh, i: i * 2, base, open: 0 });
+        this.setFlaps(this.gates.get(pl.id));
+      });
+      mesh?.computeBoundingSphere();
+    }
+  }
+
+  setFlaps({ mesh, i, base, open }) {
+    [-1, 1].forEach((s, k) => {
+      M4.makeRotationY((s > 0 ? Math.PI : 0) + s * open * 1.45).setPosition(s * 0.31, 0.62, 0);
+      mesh.setMatrixAt(i + k, M4.premultiply(base));
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** エレベーターのかごとドア。全部のエレベーターを、かご 1 回・ドア 1 回で描く。 */
+  addLifts(list) {
+    this.cabinGeo ??= shape((b) => {
+      b.box(mat("#e9d9b8"), 1.7, 0.08, 1.7, 0, -0.06, -0.02).box(mat("#fff3cf", { glow: 0.6 }), 1.7, 0.08, 1.7, 0, 2.45, -0.02);
+      b.box(mat("#dfe7ec"), 1.7, 2.4, 0.04, 0, 0, -0.84).bar(mat(COLORS.steelDark), 0.03, [-0.75, 0.9, -0.76], [0.75, 0.9, -0.76]);
+    });
+    this.doorGeo ??= shape((b) => b.box(mat("#dce4ea"), 0.51, 2.2, 0.05));
+    const leaves = this.grid.levels.flatMap((f) => [-1, 1].map((s) => ({ f, s })));
+    const cabins = this.addInstances(this.verticals, this.cabinGeo, list, () => M4.identity());
+    const doors = this.addInstances(this.verticals, this.doorGeo, list.flatMap(() => leaves), () => M4.identity());
+    for (const m of [cabins, doors]) if (m) m.frustumCulled = false; // かごが動くため
+    list.forEach((pl, i) => {
+      const base = new THREE.Matrix4().copy(this.matrixOf(this.map.part(pl), pl));
+      base.elements[13] = 0; // 高さは、かごとドアの側で足す
+      this.lifts.set(pl.id, { cabins, doors, i, leaves, base });
+    });
+  }
+
+  setLift({ cabins, doors, i, leaves, base }, car) {
+    cabins.setMatrixAt(i, M4.makeTranslation(0, car.y, 0).premultiply(base));
+    leaves.forEach(({ f, s }, k) => {
+      const open = car.phase === "open" && f === car.floor ? car.door : 0;
+      doors.setMatrixAt(i * leaves.length + k, M4.makeTranslation(s * (0.26 + open * 0.44), this.grid.floorY(f), 0.9).premultiply(base));
+    });
+    cabins.instanceMatrix.needsUpdate = doors.instanceMatrix.needsUpdate = true;
+  }
+
+  /** 一括削除で消えるパーツを赤くする。空なら元の色に戻す。 */
+  highlight(ids = new Set()) {
+    if (!ids.size && !this.marked.size) return;
+    for (const m of this.pickables) {
+      let changed = false;
+      m.userData.pids.forEach((id, i) => {
+        if (ids.has(id) === this.marked.has(id)) return;
+        m.setColorAt(i, ids.has(id) ? ERASE : WHITE);
+        changed = true;
+      });
+      if (changed) m.instanceColor.needsUpdate = true;
+    }
+    this.marked = ids;
   }
 
   // ---- 階の切り替え ----
@@ -228,17 +340,15 @@ export class StationView {
     for (const [pid, g] of this.gates) {
       const busy = this.sim.passengers.gates.get(pid)?.busy;
       g.open += ((busy ? 1 : 0) - g.open) * Math.min(1, dt * 12);
-      for (const f of g.flaps) f.rotation.y = (f.userData.s > 0 ? Math.PI : 0) + f.userData.s * g.open * 1.45;
+      if (Math.abs((busy ? 1 : 0) - g.open) > 0.001) this.setFlaps(g);
     }
     for (const [pid, l] of this.lifts) {
       const car = this.sim.elevators.cars.get(pid);
-      if (!car) continue;
-      l.cabin.position.y = car.y;
-      for (const d of l.doors) {
-        const open = car.phase === "open" && d.userData.f === car.floor ? car.door : 0;
-        d.position.x = d.userData.s * (0.26 + open * 0.44);
-      }
+      if (car) this.setLift(l, car);
     }
+    const { night } = this.world;
+    for (const m of this.pools) m.visible = night > 0 && (this.view === "all" || m.userData.level === this.view);
+    this.poolMaterial.opacity = night * 0.85;
     this.updatePopups(dt);
     this.updatePops(dt);
   }
@@ -255,7 +365,7 @@ export class StationView {
     if (placed.length) {
       const ring = new THREE.Mesh(this.ringGeo ??= frameGeometry(0.1), new THREE.MeshBasicMaterial({ color: "#fff36b", transparent: true, depthTest: false, depthWrite: false }));
       ring.renderOrder = 12;
-      ring.position.set((x0 + x1 - this.grid.width) / 2, this.grid.floorY(placed[0].floor) + 0.08, (z0 + z1 - this.grid.depth) / 2);
+      ring.position.set((x0 + x1) / 2 - this.grid.originX, this.grid.floorY(placed[0].floor) + 0.08, (z0 + z1) / 2 - this.grid.originZ);
       this.actors.add(ring);
       this.rings.push({ ring, w: x1 - x0, d: z1 - z0, t: 0 });
     }
@@ -315,30 +425,28 @@ export class StationView {
 
   updatePeople(dt, time) {
     const live = new Set();
+    this.crowd.begin();
     for (const p of this.sim.passengers.list) {
       live.add(p.id);
       let v = this.people.get(p.id);
       if (!v) {
-        v = { mesh: createPersonMesh(p.type, p.look), bubble: null, kind: null, happy: 0, p };
-        v.mesh.rotation.order = "YXZ";
-        this.actors.add(v.mesh);
+        v = { look: personLook(p.type, p.look), bubble: null, kind: null, happy: 0, p };
         this.people.set(p.id, v);
       }
       const e = this.eye?.pos; // 目線カメラのすぐ前の人は、画面をふさぐので隠す
       const shown = this.isShown(p.pos.y) && !(e && Math.hypot(p.pos.x - e.x, p.pos.y - e.y, p.pos.z - e.z) < 0.9);
       const swing = p.moving && p.type !== "wheel" ? Math.sin(time * 9 + p.id) : 0;
-      v.mesh.visible = shown;
-      v.mesh.position.set(p.pos.x, p.pos.y + Math.abs(swing) * 0.05, p.pos.z);
-      v.mesh.rotation.y = p.heading;
-      v.mesh.rotation.z = swing * 0.07;
-      v.mesh.scale.setScalar(Math.max(0.01, p.scale));
+      if (shown) {
+        V.set(p.pos.x, p.pos.y + Math.abs(swing) * 0.05, p.pos.z);
+        this.crowd.add(v.look, M4.compose(V, QT.setFromEuler(EULER.set(0, p.heading, swing * 0.07)), S.setScalar(Math.max(0.01, p.scale))));
+      }
 
       v.happy = Math.max(0, v.happy - dt);
       v.want = shown ? (v.happy > 0 ? "thanks" : p.bubble) : null;
     }
+    this.crowd.end();
     for (const [id, v] of this.people) {
       if (live.has(id)) continue;
-      this.actors.remove(v.mesh);
       if (v.bubble) this.actors.remove(v.bubble);
       this.people.delete(id);
     }
@@ -372,7 +480,7 @@ export class StationView {
   }
 
   popup(text, pos) {
-    if (!this.isShown(pos.y) || this.popups.length > 24) return;
+    if (!this.isShown(pos.y) || this.popups.length >= POPUP_MAX) return;
     const s = createCoinText(text, this.bubbleScale);
     s.position.set(pos.x, pos.y + 1.9, pos.z);
     s.material = s.material.clone(); // 1 つずつ薄くするため
@@ -393,18 +501,18 @@ export class StationView {
   }
 }
 
-const GOOD = new THREE.Color("#2dff8a"), BAD = new THREE.Color("#ff3b30");
+const GOOD = new THREE.Color("#2dff8a"), BAD = new THREE.Color("#ff3b30"), KEEP = new THREE.Color("#4ab4ff"), EMPTY = new THREE.Color("#ffffff");
 
-/** 置く前の半透明プレビュー。足元の光る枠は、緑が置けるマス、赤が置けないマス。 */
+/** 置く前の半透明プレビュー。足元の光る枠は、緑が置けるマス、赤が置けないマス・消えるマス、青が守られるマス。 */
 export class PlacementPreview {
-  constructor(scene, map, library) {
+  constructor(scene, map, library, maxArea) {
     Object.assign(this, { map, library });
     this.root = new THREE.Group();
     this.root.visible = false;
     // 広い範囲でも描画回数が増えないよう、マスの枠は 1 回でまとめて描く。
     const plates = (geometry, order) => {
       const material = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
-      const m = new THREE.InstancedMesh(geometry, material, map.grid.width * map.grid.depth);
+      const m = new THREE.InstancedMesh(geometry, material, maxArea.width * maxArea.depth);
       m.renderOrder = order;
       m.frustumCulled = false;
       this.root.add(m);
@@ -435,7 +543,7 @@ export class PlacementPreview {
       m.count = cells.length;
       for (let i = 0; i < m.count; i++) {
         m.setMatrixAt(i, M4.makeTranslation(grid.worldX(cells[i].x), y, grid.worldZ(cells[i].z)));
-        m.setColorAt(i, cells[i].ok ? GOOD : BAD);
+        m.setColorAt(i, cells[i].color ?? (cells[i].ok ? GOOD : BAD));
       }
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
@@ -509,6 +617,21 @@ export class PlacementPreview {
     }
     this.ghosts.visible = true;
     this.models.visible = this.arrow.visible = false;
+    this.root.visible = true;
+  }
+
+  /** 一括削除の範囲。消えるものがあるマスは赤、守られる線路は青、何もないマスは白。パーツ自体は StationView が赤くする。 */
+  showErase(plan) {
+    const { map } = this;
+    const mark = new Map();
+    const paint = (list, color) => {
+      for (const pl of list) for (const c of footprintCells(map.part(pl), pl.x, pl.z, pl.rot)) mark.set(`${c.x},${c.z}`, { ...c, color });
+    };
+    for (const c of plan.cells) mark.set(`${c.x},${c.z}`, { ...c, color: EMPTY });
+    paint(plan.targets, BAD);
+    paint(plan.kept, KEEP);
+    this.setPlates([...mark.values()], map.grid.floorY(plan.floor) + 0.04);
+    this.models.visible = this.ghosts.visible = this.arrow.visible = false;
     this.root.visible = true;
   }
 

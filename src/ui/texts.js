@@ -11,5 +11,7 @@ export const REASONS = {
   same: "もう おなじ ものが あるよ",
   noCoins: "コインが たりないよ",
   hasObject: "うえに のっている ものを さきに けしてね",
+  routeRail: "でんしゃの とおる せんろは まとめて けせないよ",
+  nothing: "けす ものが ないよ",
   trainHere: "でんしゃが いるから ちょっと まってね",
 };

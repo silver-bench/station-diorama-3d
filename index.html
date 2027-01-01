@@ -24,6 +24,8 @@
 <body>
 <canvas id="view" aria-label="えきの ジオラマ"></canvas>
 
+<div id="news" role="status" hidden><b>🗞️ きょうの ニュース</b><span><i></i></span></div>
+
 <div id="hud" hidden>
   <div id="left">
     <section id="status">
@@ -44,6 +46,7 @@
   <div id="right">
     <div id="floors" class="segment" role="group" aria-label="みる かい"></div>
     <div class="row">
+      <button id="dailyBtn" class="pill" type="button" aria-label="きょうの ほうこくと しゅくだい">📝 ほうこく</button>
       <button id="eyeBtn" class="pill" type="button" aria-label="おきゃくさんの めせん">👁️ めせん</button>
       <button id="undoBtn" class="pill" type="button" disabled>↩️ もどす</button>
       <button id="menuBtn" class="pill" type="button">⚙️ メニュー</button>
@@ -54,6 +57,7 @@
   <div id="cost" hidden></div>
 
   <div id="bottom">
+    <button id="finishBtn" type="button" hidden></button>
     <div id="build" hidden>
       <div id="cards"></div>
       <button id="rotateBtn" type="button"><i>🔄</i>かいてん</button>

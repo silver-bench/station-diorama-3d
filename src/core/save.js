@@ -1,6 +1,18 @@
 const KEY = "station-diorama-3d/save";
 export const VERSION = 1;
 
+/**
+ * セーブの駅を読み込み、いまの階級の広さまで広げる。progress を先に読んでおくこと。
+ * area のない古いセーブは 24×16 の駅として読む。広がった分には、電車の線路が自動でのびる。
+ */
+export function restoreMap(map, progress, saved) {
+  const { map: base, ranks } = progress.config;
+  const known = [base, ...ranks.map((r) => r.area)].find((a) => a.width === saved.area?.[0] && a.depth === saved.area?.[1]);
+  map.grid.resize(known ?? (saved.area === undefined ? base : progress.area));
+  map.loadPlacements(saved.placements);
+  map.expandTo(progress.area);
+}
+
 /** localStorage への保存。使えない環境（プライベートモードなど）でもゲームは続ける。 */
 export class SaveStore {
   constructor(storage) { this.storage = storage; }

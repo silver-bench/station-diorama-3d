@@ -1,14 +1,19 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { SOLID, bake } from "./materials.js";
 
 const Q = new THREE.Quaternion(), EU = new THREE.Euler(), ONE = new THREE.Vector3(1, 1, 1);
 
-/** 基本図形を材質ごとに 1 つの形へまとめる。描画回数を減らすため。 */
+/** 基本図形を 1 つの形へまとめる。不透明なものは全部で 1 つ（SOLID）、半透明の材質ごとに 1 つになる。描画回数を減らすため。 */
 export class ShapeBuilder {
   constructor() { this.groups = new Map(); }
 
   add(material, geometry, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
     geometry.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), Q.setFromEuler(EU.set(rx, ry, rz)), ONE));
+    if (!material.isMaterial) {
+      bake(geometry, material);
+      material = SOLID;
+    }
     if (!this.groups.has(material)) this.groups.set(material, []);
     this.groups.get(material).push(geometry);
     return this;

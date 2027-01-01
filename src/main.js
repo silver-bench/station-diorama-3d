@@ -3,12 +3,14 @@ import { Builder } from "./core/build.js";
 import { CONFIG } from "./core/config.js";
 import { AudioPlayer } from "./audio/audio.js";
 import { EventBus } from "./core/events.js";
-import { SaveStore } from "./core/save.js";
+import { createReportJudge, MOODS, REPORT_MAX } from "./core/advisor/reportJudge.js";
+import { Daily } from "./core/daily.js";
+import { SaveStore, restoreMap } from "./core/save.js";
 import { decodeSave, encodeSave } from "./core/transfer.js";
 import { CameraRig } from "./render/cameraRig.js";
 import { PartLibrary } from "./render/partLibrary.js";
 import { PlacementPreview, StationView } from "./render/stationView.js";
-import { createGridLines, createWorld } from "./render/world.js";
+import { World } from "./render/world.js";
 import { Progress } from "./core/sim/progress.js";
 import { Simulation } from "./core/sim/simulation.js";
 import { DebugHud } from "./ui/debugHud.js";
@@ -37,6 +39,8 @@ class Game {
     this.store = new SaveStore(safeStorage());
     this.audio = new AudioPlayer();
     this.advisor = createAdvisor(lines);
+    this.judge = createReportJudge(); // 将来の Gemini 版は、ここに渡す
+    this.daily = new Daily(CONFIG);
     this.grid = new Grid(CONFIG.map, CONFIG.floors, CONFIG.floorHeight);
     this.map = new StationMap(this.grid, this.catalog);
     this.progress = new Progress(CONFIG, this.bus);
@@ -53,15 +57,18 @@ class Game {
   async init() {
     const saved = this.store.load();
     if (saved) {
-      this.map.loadPlacements(saved.placements);
       this.progress.load(saved.progress ?? {});
+      this.daily.load(saved.daily);
+      restoreMap(this.map, this.progress, saved);
     } else this.map.loadPreset(this.preset);
     this.audio.setMuted(!!saved?.muted);
 
     this.sim = new Simulation({ map: this.map, progress: this.progress, bus: this.bus, config: CONFIG });
     this.builder = new Builder({ map: this.map, progress: this.progress });
     const canvas = document.getElementById("view");
-    const { renderer, scene } = createWorld(canvas, this.grid);
+    const maxArea = CONFIG.ranks.at(-1).area;
+    this.world = new World(canvas, this.grid, maxArea);
+    const { renderer, scene } = this.world;
     this.renderer = renderer;
     this.scene = scene;
     this.library = new PartLibrary(this.catalog, CONFIG);
@@ -69,9 +76,9 @@ class Game {
     const icons = this.library.makeIcons(renderer);
 
     this.rig = new CameraRig(canvas, this.grid, CONFIG.passenger.eyeHeight, scene.fog);
-    this.view = new StationView(scene, this.map, this.library, this.sim, CONFIG, this.rig.camera);
-    this.preview = new PlacementPreview(scene, this.map, this.library);
-    this.gridLines = createGridLines(scene, this.grid);
+    this.view = new StationView(scene, this.map, this.library, this.sim, CONFIG, this.rig.camera, this.world);
+    this.preview = new PlacementPreview(scene, this.map, this.library, maxArea);
+    this.gridLines = this.world.lines;
     this.ui = new UI(CONFIG, {
       mode: (m) => { this.audio.play("tap"); this.setMode(m); },
       view: (v) => { this.audio.play("tap"); this.setView(v); },
@@ -82,6 +89,8 @@ class Game {
       eyeBack: () => this.leaveEye(),
       mute: () => this.toggleMute(),
       menu: () => this.openMenu(),
+      daily: () => this.openDaily(),
+      finish: () => this.finishWork(),
     });
     this.ui.buildMenu(this.catalog, icons);
     new PointerInput(canvas, this.rig.camera, {
@@ -103,12 +112,13 @@ class Game {
     this.bindEvents();
     this.resize();
     window.addEventListener("resize", () => this.resize());
-    this.rig.home();
+    this.home();
     this.setMode("look");
     this.setView("all");
     this.selectPart(this.partId, true);
     this.ui.setUndo(false);
     this.ui.setProgress(this.progress);
+    this.refreshNight(true);
     window.addEventListener("pagehide", () => this.save());
     document.addEventListener("visibilitychange", () => this.save());
 
@@ -122,9 +132,8 @@ class Game {
     // resume() は少し遅れて効くので、最初の音は動き出してから鳴らす。
     setTimeout(() => this.audio.play("start"), 120);
     this.running = true;
-    this.say("greet", { rank: this.progress.rankName }, true);
-    // レポートの途中で閉じていたら、レポートから再開する。
-    if (this.progress.dayDone) this.endDay();
+    if (this.daily.report?.news) this.ui.news(this.daily.report.news);
+    if (!this.checkDate()) this.say(this.progress.dayDone ? "night" : "greet", { rank: this.progress.rankName }, true);
   }
 
   bindEvents() {
@@ -142,7 +151,14 @@ class Game {
     bus.on("rank:up", async ({ name }) => {
       this.leaveEye();
       audio.play("rank");
-      this.ui.rankUp(name, await this.advisor.comment("rank_up", { rank: name }));
+      await this.ui.rankUp(name, await this.advisor.comment("rank_up", { rank: name }));
+      this.home(); // 広がった場所が見えるようにする
+      this.say("area_open", {}, true);
+    });
+    bus.on("area:open", () => {
+      view.rebuild();
+      this.clearPreview();
+      this.requestSave();
     });
     bus.on("day:end", () => this.endDay());
   }
@@ -156,18 +172,101 @@ class Game {
     this.ui.say(await this.advisor.comment(event, { ...context, coins: this.progress.coins }));
   }
 
+  /** 終電が出た。レポートを見せて、夜間工事モードにする。 */
   async endDay() {
     this.dayEnding = true; // レポートが出るまでの間も時間を止める
     this.leaveEye();
+    this.refreshNight();
     const { stats, day } = this.progress;
     const event = stats.smiles >= 12 ? "report_great" : stats.smiles > 0 ? "report_good" : "report_start";
     const comment = await this.advisor.comment(event, { ...stats, day });
     this.save();
-    await this.ui.report(day, stats, comment);
-    this.audio.play("start");
-    this.progress.nextDay();
+    await this.ui.lastTrain(day, stats, comment);
     this.dayEnding = false;
+    this.say("night", {}, true);
+  }
+
+  /** 空の色、ボタン、音を、営業中か夜間工事かに合わせる。 */
+  refreshNight(instant = false) {
+    this.world.setNight(this.progress.dayDone, instant);
+    this.ui.setNight(this.progress.dayDone, !!this.daily.finished);
+  }
+
+  // ---- 1日の区切り ----
+
+  /** リアルの日付が変わっていたら、次の日の朝にする。朝になったら true。 */
+  checkDate() {
+    const before = this.daily.date;
+    const morning = this.daily.sync(new Date());
+    if (morning) this.startDay(morning);
+    else if (before !== this.daily.date) this.save();
+    return !!morning;
+  }
+
+  async startDay({ bonus, early }) {
+    this.leaveEye();
+    this.clearPreview();
+    this.sim.openDay();
+    if (bonus) this.progress.adjustCoins(bonus);
+    this.refreshNight();
     this.save();
+    this.audio.play(bonus ? "rank" : "start");
+    const { finishBonus, earlyBonus } = CONFIG.daily;
+    await this.ui.morning(this.progress.day, bonus ? [["じぶんで おわれた ボーナス！", finishBonus], ...(early ? [["はやめに おわれた ボーナス！", earlyBonus]] : [])] : [],
+      await this.advisor.comment(bonus ? "morning_bonus" : "morning"));
+  }
+
+  /** 「きょうの しごとを おわる」。 */
+  async finishWork() {
+    if (!this.running || !this.progress.dayDone) return;
+    const { time, early } = this.daily.finish(new Date());
+    this.save();
+    this.refreshNight();
+    this.audio.play("happy");
+    await this.ui.finished(time, await this.advisor.comment(early ? "finish_early" : "finish"));
+  }
+
+  // ---- きょうの ほうこく＆しゅくだい ----
+
+  async openDaily() {
+    this.audio.play("tap");
+    this.checkDate();
+    const { daily } = this;
+    const pay = (coins) => {
+      if (!coins) return;
+      this.progress.adjustCoins(coins);
+      this.audio.play("coin");
+      this.save();
+    };
+    await this.ui.daily({ claims: CONFIG.daily.claims, claimed: daily.claimed, report: daily.report, reportCoins: CONFIG.daily.reportCoins, moods: MOODS, max: REPORT_MAX }, {
+      claim: (id) => {
+        const coins = daily.claim(id);
+        pay(coins);
+        return coins;
+      },
+      report: async ({ text, mood }) => {
+        const result = await this.judge.judge({ text, mood });
+        pay(daily.submit({ mood, ...result }));
+        this.newsNext = daily.report.news; // 画面の上に流すのは、閉じてから
+        return daily.report;
+      },
+    });
+    if (this.newsNext) this.ui.news(this.newsNext);
+    this.newsNext = null;
+  }
+
+  // ---- ?debug=1 の検証ボタン ----
+
+  debugNight() {
+    if (!this.running || this.ui.modalOpen || this.dayEnding || this.progress.dayDone) return;
+    this.progress.skipToNight();
+    this.sim.closeDay();
+    this.ui.setProgress(this.progress);
+  }
+
+  debugNextDay() {
+    if (!this.running || this.ui.modalOpen || this.dayEnding) return;
+    this.startDay(this.daily.nextDay(new Date()));
   }
 
   // ---- 操作 ----
@@ -235,8 +334,8 @@ class Game {
     const [w, d] = footprint(this.catalog.get(this.partId), this.rot);
     return {
       wx, wz, level, floor, rot: this.rot,
-      x: Math.round(wx + this.grid.width / 2 - w / 2),
-      z: Math.round(wz + this.grid.depth / 2 - d / 2),
+      x: Math.round(wx + this.grid.originX - w / 2),
+      z: Math.round(wz + this.grid.originZ - d / 2),
     };
   }
 
@@ -251,6 +350,7 @@ class Game {
     clearTimeout(this.previewTimer);
     this.target = this.anchor = this.stroke = null;
     this.preview.hide();
+    this.view.highlight();
     this.ui.setCost(null);
   }
 
@@ -272,7 +372,23 @@ class Game {
   press(ray) {
     this.hover(ray);
     this.stroke = null;
+    if (this.canEdit && this.mode === "erase") {
+      this.anchor = this.eraseAnchor(ray);
+      return;
+    }
     this.anchor = this.canEdit && this.mode === "place" && this.catalog.get(this.partId).drag ? this.target : null;
+  }
+
+  /** 消す範囲の始点と階。「ぜんぶ」表示では、そのマスに何かがある、いちばん上の階にする。 */
+  eraseAnchor(ray) {
+    const levels = this.viewMode === "all" ? [...this.grid.levels].reverse() : [this.viewMode];
+    for (const level of [...levels, levels.at(-1)]) {
+      const h = hitLevel(ray, this.grid.floorY(level));
+      const c = h && this.grid.cellAt(h.x, h.z);
+      if (c && (this.map.floorAt(level, c.x, c.z) || this.map.objectAt(level, c.x, c.z))) return { wx: h.x, wz: h.z, level };
+    }
+    const level = levels.at(-1), h = hitLevel(ray, this.grid.floorY(level));
+    return h && { wx: h.x, wz: h.z, level };
   }
 
   drag(ray, at) {
@@ -285,10 +401,39 @@ class Game {
     if (from.x === to.x && from.z === to.z) {
       this.stroke = null;
       this.ui.setCost(null);
-      return this.showPreview(a);
+      if (this.mode === "place") return this.showPreview(a);
+      this.view.highlight();
+      return this.hover(ray);
     }
     this.stroke = { from, to, at };
-    this.showStroke();
+    if (this.mode === "place") this.showStroke();
+    else this.showErase();
+  }
+
+  // ---- まとめて消す ----
+
+  planErase() {
+    return this.builder.eraseStroke(this.anchor.level, this.stroke.from, this.stroke.to, {
+      isProtected: (pl) => this.sim.isRouteRail(pl) || !!(this.map.part(pl).behavior === "rail" && this.sim.eraseBlocker(pl)),
+      refundOf: (pl) => this.refundOf(pl),
+    });
+  }
+
+  showErase() {
+    const plan = this.planErase();
+    this.preview.showErase(plan);
+    this.view.highlight(new Set(plan.targets.map((pl) => pl.id)));
+    const text = plan.ok ? `🧽 ${plan.targets.length}こ けす${plan.refund ? `（🪙${plan.refund} もどる）` : ""}` : this.reasonText(plan.reason);
+    this.ui.setCost({ ...this.stroke.at, ok: false, text });
+  }
+
+  commitErase(plan) {
+    this.clearPreview();
+    if (!plan.ok) return this.refuse(plan.reason);
+    this.builder.eraseAll(plan);
+    this.audio.play("erase");
+    this.ui.toast(`🧽 ${plan.targets.length}こ まとめて けしたよ${plan.refund ? `（🪙${plan.refund} もどったよ）` : ""}${plan.kept.length ? "。でんしゃの せんろは のこしたよ" : ""}`);
+    this.mapChanged();
   }
 
   planStroke() { return this.builder.stroke(this.partId, this.anchor.floor, this.stroke.from, this.stroke.to, this.rot); }
@@ -302,7 +447,10 @@ class Game {
   /** 指をはなした。なぞった範囲にまとめて置く。始点のマスに戻っていたら 1 個だけ置く。 */
   drop(ray, at) {
     if (!this.canEdit) return;
-    if (this.anchor) this.commit(this.stroke ? this.planStroke() : this.planAt(this.anchor), at);
+    if (this.mode === "erase") {
+      if (this.anchor && this.stroke) this.commitErase(this.planErase());
+      else this.tap(ray, at); // 少し指がずれただけなら、1つだけ消す
+    } else if (this.anchor) this.commit(this.stroke ? this.planStroke() : this.planAt(this.anchor), at);
     else if (at.touch) this.clearPreview();
   }
 
@@ -315,6 +463,7 @@ class Game {
       this.commit(this.planAt(t), at);
     } else {
       const pl = this.view.pick(ray);
+      this.clearPreview();
       if (pl) this.erase(pl);
     }
   }
@@ -429,19 +578,22 @@ class Game {
 
   async reset() {
     if (!(await this.ui.confirmReset())) return;
-    this.map.loadPreset(this.preset);
-    this.builder.clearHistory();
-    this.ui.setUndo(false);
     const testMode = this.progress.testMode;
     this.progress.reset();
     this.progress.setTestMode(testMode);
+    this.daily.finished = null; // じこしんこくは、さいしょからに しても 1日1回のまま
+    this.grid.resize(this.progress.area);
+    this.map.loadPreset(this.preset);
+    this.builder.clearHistory();
+    this.ui.setUndo(false);
     this.hints = {};
     this.sim.restart();
     this.view.rebuild();
     this.setMode("look");
     this.setView("all");
-    this.rig.home();
+    this.home();
     this.ui.setProgress(this.progress);
+    this.refreshNight();
     this.save();
     this.say("greet", { rank: this.progress.rankName }, true);
   }
@@ -454,14 +606,19 @@ class Game {
     this.store.save(this.snapshot());
   }
 
-  snapshot() { return { placements: this.map.serialize(), progress: this.progress.serialize(), muted: this.audio.muted }; }
+  snapshot() {
+    return {
+      placements: this.map.serialize(), progress: this.progress.serialize(), muted: this.audio.muted,
+      area: [this.grid.width, this.grid.depth], daily: this.daily.serialize(),
+    };
+  }
 
   // ---- メニューとデータひきつぎ ----
 
   async openMenu() {
     this.audio.play("tap");
     const choice = await this.ui.menu(this.audio.muted);
-    if (choice === "home") this.rig.home();
+    if (choice === "home") this.home();
     else if (choice === "reset") await this.reset();
     else if (choice === "transfer") await this.openTransfer();
   }
@@ -482,6 +639,11 @@ class Game {
     location.reload();
   }
 
+  home() {
+    this.rig.peekRight = (this.progress.nextArea?.width ?? 0) > this.grid.width;
+    this.rig.home();
+  }
+
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     this.renderer.setSize(w, h, false);
@@ -489,7 +651,7 @@ class Game {
     this.view.bubbleScale = Math.max(0.62, Math.min(1, w / h));
     // iPad の縦横を変えたら、駅全体が見える位置に戻す。
     const portrait = h > w;
-    if (this.portrait !== undefined && this.portrait !== portrait && !this.rig.subject) this.rig.home();
+    if (this.portrait !== undefined && this.portrait !== portrait && !this.rig.subject) this.home();
     this.portrait = portrait;
   }
 
@@ -500,12 +662,16 @@ class Game {
     if (this.running && !this.ui.modalOpen && !this.dayEnding) {
       this.sim.update(dt);
       this.checkProblems(dt);
+      // 開いたまま日付が変わったら、その場で朝になる。
+      this.dateT = (this.dateT ?? 1) - dt;
+      if (this.dateT <= 0) { this.dateT = 1; this.checkDate(); }
     }
     const p = this.rig.subject;
     if (p && (p.gone || p.state === "leave")) {
       // 見ていた人がいなくなったら、次の人へ。だれもいなければ戻る。
       if (this.eyeCandidates().length) this.enterEye(); else this.leaveEye();
     }
+    this.world.update(dt);
     this.view.update(dt, t / 1000);
     this.preview.update(t / 1000);
     this.rig.update(dt);
@@ -531,7 +697,7 @@ try {
   const game = new Game({ catalogJson, preset, lines });
   await game.init();
   if (new URLSearchParams(location.search).get("debug") === "1") {
-    game.hud = new DebugHud(game.renderer, game.audio, (on) => game.setTestMode(on));
+    game.hud = new DebugHud(game.renderer, game.audio, { testMode: (on) => game.setTestMode(on), night: () => game.debugNight(), nextDay: () => game.debugNextDay() });
     window.game = game;
   }
 } catch (e) {

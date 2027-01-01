@@ -17,6 +17,9 @@ export function decodeSave(text) {
     const bytes = Uint8Array.from(atob(code.slice(PREFIX.length)), (c) => c.charCodeAt(0));
     const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
     const ok = data?.version === VERSION && Array.isArray(data.placements) && typeof data.progress === "object" && data.progress !== null;
-    return ok ? { placements: data.placements, progress: data.progress, muted: !!data.muted } : null;
+    if (!ok) return null;
+    // area と daily は、古い版のデータにはない。中身は読み込むときに調べる。
+    const { placements, progress, muted, area, daily } = data;
+    return { placements, progress, muted: !!muted, ...(area && { area }), ...(daily && { daily }) };
   } catch { return null; }
 }

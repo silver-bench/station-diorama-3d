@@ -248,6 +248,7 @@ export class PassengerSystem {
   }
 
   updateSpawn(dt) {
+    if (this.progress.dayDone) return; // 夜間工事中は、だれも来ない
     this.spawnT -= dt;
     if (this.spawnT > 0) return;
     this.spawnT = this.rush > 0 ? 0.9 : this.cfg.spawnEvery * (0.7 + this.random() * 0.6);

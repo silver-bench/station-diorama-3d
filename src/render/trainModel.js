@@ -1,18 +1,46 @@
 import * as THREE from "three";
 import { mat, textureMat } from "./materials.js";
-import { ShapeBuilder, toGroup } from "./shapeBuilder.js";
+import { ShapeBuilder } from "./shapeBuilder.js";
 
 const W = 1.4, BOTTOM = 0.06, HEIGHT = 2.35, DOOR_W = 0.95, DOOR_H = 1.85;
 
-/** 2 両編成のデフォルメ車両。原点は編成の中心、Y = 0 がホームの床面。 */
-export function createTrain({ cars, carLength, doorOffsets }) {
+/** 車両のずれ dx を足しながら積む。全車両を 1 つの形にまとめるため。 */
+class CarBuilder extends ShapeBuilder {
+  dx = 0;
+  add(m, geometry, x = 0, ...rest) { return super.add(m, geometry, x + this.dx, ...rest); }
+}
+
+const M = new THREE.Matrix4();
+let shape = null; // 形はどの電車も同じなので、1 回だけ作る
+
+/** 2 両編成のデフォルメ車両。原点は編成の中心、Y = 0 がホームの床面。車体とドアの 2 回で描く。 */
+export function createTrain(config) {
+  shape ??= buildTrain(config);
   const root = new THREE.Group();
+  const body = new THREE.Mesh(...shape.body);
+  const doors = new THREE.InstancedMesh(...shape.door, shape.leaves.length);
+  for (const m of [body, doors]) m.castShadow = m.receiveShadow = true;
+  root.add(body, doors);
+  let last = null;
+  const setDoors = (open, sides) => {
+    const key = `${open}|${[...sides]}`;
+    if (key === last) return;
+    last = key;
+    shape.leaves.forEach(({ x, y, z, side, h }, i) => doors.setMatrixAt(i, M.makeTranslation(x + (sides.has(side) ? h * open * DOOR_W * 0.46 : 0), y, z)));
+    doors.instanceMatrix.needsUpdate = true;
+  };
+  setDoors(0, new Set());
+  return { root, setDoors };
+}
+
+function buildTrain({ cars, carLength, doorOffsets }) {
+  const b = new CarBuilder();
   const leaves = [];
   const silver = mat("#e3e9ed"), dark = mat("#38434d"), window_ = mat("#7fc4e8", { glow: 0.25 });
   const total = cars * carLength;
 
   for (let i = 0; i < cars; i++) {
-    const b = new ShapeBuilder();
+    b.dx = -total / 2 + carLength * (i + 0.5);
     const L = carLength - 0.16;
     b.box(silver, L, HEIGHT, W, 0, BOTTOM, 0);
     b.box(mat("#b9c4cc"), L - 0.2, 0.16, W - 0.24, 0, BOTTOM + HEIGHT, 0);
@@ -47,25 +75,12 @@ export function createTrain({ cars, carLength, doorOffsets }) {
         b.panel(sign, 0.95, 0.24, x + 0.03, 2.2, 0, Math.PI / 2);
       }
     }
-    const car = toGroup(b.build());
-    car.position.x = -total / 2 + carLength * (i + 0.5);
     for (const side of [-1, 1]) for (const off of doorOffsets) for (const h of [-1, 1]) {
-      const d = new ShapeBuilder();
-      d.box(mat("#cdd6dc"), DOOR_W / 2 - 0.01, DOOR_H, 0.05).box(window_, 0.26, 0.7, 0.06, 0, 0.95, 0);
-      const leaf = toGroup(d.build());
-      leaf.position.set(off + (h * DOOR_W) / 4, BOTTOM + 0.02, side * (W / 2 + 0.045));
-      leaf.userData = { side, h, x: leaf.position.x };
-      leaves.push(leaf);
-      car.add(leaf);
+      leaves.push({ side, h, x: b.dx + off + (h * DOOR_W) / 4, y: BOTTOM + 0.02, z: side * (W / 2 + 0.045) });
     }
-    root.add(car);
   }
-  root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-
-  return {
-    root,
-    setDoors(open, sides) {
-      for (const l of leaves) l.position.x = l.userData.x + (sides.has(l.userData.side) ? l.userData.h * open * DOOR_W * 0.46 : 0);
-    },
-  };
+  const d = new ShapeBuilder();
+  d.box(mat("#cdd6dc"), DOOR_W / 2 - 0.01, DOOR_H, 0.05).box(window_, 0.26, 0.7, 0.06, 0, 0.95, 0);
+  const one = ([{ geometry, material }]) => [geometry, material];
+  return { body: one(b.build()), door: one(d.build()), leaves };
 }

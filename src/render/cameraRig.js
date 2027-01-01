@@ -4,6 +4,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 const { ROTATE, PAN, DOLLY } = THREE.MOUSE;
 const NONE = -1;
 const MAX_DISTANCE = 62;
+const NEAR = 0.5, NEAR_EYE = 0.1; // 遠くから見るときは near を大きくして、地面のちらつきを防ぐ
 
 /** 神の視点（OrbitControls）と、乗客の目線の 2 つを切り替えるカメラ。 */
 export class CameraRig {
@@ -13,7 +14,7 @@ export class CameraRig {
     this.canvas = canvas;
     this.grid = grid;
     this.eyeHeight = eyeHeight;
-    this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 220);
+    this.camera = new THREE.PerspectiveCamera(38, 1, NEAR, 420);
     const c = (this.controls = new OrbitControls(this.camera, canvas));
     c.enableDamping = true;
     c.dampingFactor = 0.12;
@@ -22,30 +23,44 @@ export class CameraRig {
     c.maxPolarAngle = 1.45;
     c.zoomSpeed = 0.9;
     this.subject = null;
+    this.peekRight = false; // 次に右へ広がるとき true
     this.setMode("look");
+  }
+
+  /** いま使えるマップの範囲（ワールド座標）。 */
+  get bounds() {
+    const { originX, originZ, width, depth } = this.grid;
+    return { x0: -originX, x1: width - originX, z0: -originZ, z1: depth - originZ };
   }
 
   /** 画面の縦横比に合わせて、駅全体が入る位置に戻す。 */
   home() {
+    const { x0, x1, z0, z1 } = this.bounds;
+    const grow = Math.max(1, (x1 - x0) / (this.grid.originX * 2), (z1 - z0) / (this.grid.originZ * 2)); // 最初の広さの何倍か
     const portrait = this.camera.aspect < 1;
     const offset = new THREE.Vector3(-10, 17.5, 21);
-    this.controls.target.set(0.5, 1.2, 0.5);
+    this.controls.target.set((x0 + x1) / 2 + 0.5, 1.2, (z0 + z1) / 2 + 0.5);
+    if (!portrait && this.peekRight) {
+      // 右の工事フェンスと看板も見せる。iPad のような正方形に近い画面では、左が切れないように少し引く。
+      this.controls.target.x += 2.5;
+      offset.multiplyScalar(THREE.MathUtils.clamp(1.6 / this.camera.aspect, 1, 1.2));
+    }
     if (portrait) offset.setLength(this.fitDistance(offset.clone().normalize()));
-    else offset.multiplyScalar(Math.max(1, 1.35 / this.camera.aspect));
-    this.controls.maxDistance = portrait ? Math.max(MAX_DISTANCE, offset.length()) : MAX_DISTANCE;
+    else offset.multiplyScalar(Math.max(1, 1.35 / this.camera.aspect) * grow);
+    this.controls.maxDistance = Math.max(MAX_DISTANCE, offset.length() * (portrait ? 1 : 1.3));
     this.camera.position.copy(this.controls.target).add(offset);
     this.controls.update();
   }
 
   /** dir の向きから見て、マップの四すみ（1F と 2F）が画面に入る、いちばん近い距離。 */
   fitDistance(dir) {
-    const { width, depth, top } = this.grid;
+    const { x0, x1, z0, z1 } = this.bounds, { top } = this.grid;
     const corners = [];
-    for (const x of [-width / 2, width / 2]) {
-      for (const z of [-depth / 2, depth / 2]) for (const y of [0, this.grid.floorY(top)]) corners.push(new THREE.Vector3(x, y, z));
+    for (const x of [x0, x1]) {
+      for (const z of [z0, z1]) for (const y of [0, this.grid.floorY(top)]) corners.push(new THREE.Vector3(x, y, z));
     }
     const camera = this.camera.clone(), v = new THREE.Vector3();
-    let near = 10, far = 180;
+    let near = 10, far = 300;
     for (let i = 0; i < 20; i++) {
       const d = (near + far) / 2;
       camera.position.copy(this.controls.target).addScaledVector(dir, d);
@@ -75,6 +90,7 @@ export class CameraRig {
     this.subject = p;
     this.yaw = p.heading;
     this.controls.enabled = false;
+    this.camera.near = NEAR_EYE;
     this.setFov(66);
   }
 
@@ -84,6 +100,7 @@ export class CameraRig {
     this.controls.enabled = true;
     this.camera.position.copy(this.saved.pos);
     this.controls.target.copy(this.saved.target);
+    this.camera.near = NEAR;
     this.setFov(this.saved.fov);
     this.controls.update();
   }
@@ -95,8 +112,8 @@ export class CameraRig {
 
   update(dt) {
     const p = this.subject;
-    // 縦画面で遠くから見るときは、駅がかすまないように霧も遠ざける。
-    const back = !p && this.camera.aspect < 1 ? Math.max(0, this.camera.position.distanceTo(this.controls.target) - 45) : 0;
+    // 遠くから見るときは、駅がかすまないように霧も遠ざける。
+    const back = !p ? Math.max(0, this.camera.position.distanceTo(this.controls.target) - 45) : 0;
     this.fog.near = this.fogRange[0] + back;
     this.fog.far = this.fogRange[1] + back;
     if (p) {
@@ -107,8 +124,9 @@ export class CameraRig {
       return;
     }
     const t = this.controls.target;
-    t.x = THREE.MathUtils.clamp(t.x, -this.grid.width / 2, this.grid.width / 2);
-    t.z = THREE.MathUtils.clamp(t.z, -this.grid.depth / 2, this.grid.depth / 2);
+    const { x0, x1, z0, z1 } = this.bounds;
+    t.x = THREE.MathUtils.clamp(t.x, x0, x1);
+    t.z = THREE.MathUtils.clamp(t.z, z0, z1);
     t.y = THREE.MathUtils.clamp(t.y, 0, this.grid.floorY(this.grid.top) + 3);
     this.controls.update();
   }

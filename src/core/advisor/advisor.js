@@ -4,7 +4,7 @@
  * アドバイザーの形: { comment(eventName, context) => Promise<string | null> }
  * 将来は同じ形の GeminiAdvisor を作り、createAdvisor() で
  *   return withFallback(new GeminiAdvisor("https://…中継サーバー…"), scripted);
- * のように差し替える。API キーはブラウザ側に置かないこと（SPEC.md 7章）。
+ * のように差し替える。API キーの扱いは CONTEXT.md 7章。
  */
 export class ScriptedAdvisor {
   constructor(lines, random = Math.random) {

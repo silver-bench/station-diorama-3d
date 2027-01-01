@@ -13,7 +13,7 @@ export { CONFIG, EventBus, Progress, StationMap };
 
 const json = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8"));
 export const catalog = new Catalog(json("../data/parts_catalog.json"));
-const preset = json("../data/preset_station.json");
+export const preset = json("../data/preset_station.json");
 
 export function seeded(seed) {
   return () => {
@@ -24,7 +24,7 @@ export function seeded(seed) {
   };
 }
 
-export function setup({ seed = 1, config = CONFIG } = {}) {
+export function setup({ seed = 1, config = CONFIG, autoDay = true } = {}) {
   const map = new StationMap(new Grid(config.map, config.floors, config.floorHeight), catalog);
   map.loadPreset(preset);
   const bus = new EventBus();
@@ -34,7 +34,8 @@ export function setup({ seed = 1, config = CONFIG } = {}) {
   bus.on("thanks", () => log.thanks++);
   bus.on("gate:pass", () => log.gate++);
   bus.on("worry", (e) => (log.worry[e.kind] = (log.worry[e.kind] ?? 0) + 1));
-  bus.on("day:end", () => { log.dayEnd++; });
+  // 長く動かすテストでは、1日が終わったらすぐ次の日を始める。
+  bus.on("day:end", () => { log.dayEnd++; if (autoDay) sim.openDay(); });
   const place = (id, f, x, z, rot = 0) => {
     const r = map.check(id, f, x, z, rot);
     assert.ok(r.ok, `${id} を置けない: ${r.reason}`);

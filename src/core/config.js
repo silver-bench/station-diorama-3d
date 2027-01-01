@@ -11,19 +11,33 @@ export const CONFIG = {
   floorHeight: FLOOR_HEIGHT,
   railDrop: 1,
   floors: FLOORS,
+  /** 最初のマップ。座標の原点はこの大きさで決まり、広がっても動かない（右と手前にだけ広がる）。 */
   map: { width: 24, depth: 16 },
 
   economy: { startCoins: 300, refundRate: 1, testCoins: 99999 },
 
   ranks: [
-    { min: 0, name: "みならい えきちょう" },
-    { min: 20, name: "えきいん" },
-    { min: 50, name: "じょやく" },
-    { min: 100, name: "えきちょう" },
-    { min: 200, name: "うつのみや エリアちょう" },
+    { min: 0, name: "みならい えきちょう", area: { width: 24, depth: 16 } },
+    { min: 20, name: "えきいん", area: { width: 32, depth: 16 } },
+    { min: 50, name: "じょやく", area: { width: 32, depth: 24 } },
+    { min: 100, name: "えきちょう", area: { width: 36, depth: 24 } },
+    { min: 200, name: "うつのみや エリアちょう", area: { width: 40, depth: 28 } },
   ],
 
-  day: { trainsPerDay: 3 },
+  day: { trainsPerDay: 4 },
+
+  /** 1日1回の じこしんこく と、しごとを おわった 次の日のボーナス。 */
+  daily: {
+    claims: [
+      { id: "homework", label: "✏️ しゅくだい おわった！", coins: 50 },
+      { id: "chores", label: "🧹 おてつだい した！", coins: 30 },
+      { id: "sports", label: "🏃 うんどう・ならいごと がんばった！", coins: 30 },
+    ],
+    reportCoins: 50,
+    finishBonus: 100,
+    earlyBonus: 50,
+    earlyHour: 20,
+  },
 
   train: {
     cars: 2,

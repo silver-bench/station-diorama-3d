@@ -1,12 +1,13 @@
-// 3つの画面サイズで実際に遊んで確かめる。 使い方: npm run e2e（全部） / npm run e2e -- iphone（pc・iphone・ipad・common を選ぶ）
-// 1つずつ別々に起動すれば、同時に走らせられる（ポートとレポートは分かれる。ただし FPS は低めに出る）。
+// 3つの画面サイズで実際に遊んで確かめる。 使い方: npm run e2e（全部） / npm run e2e -- iphone-day（下の ALL から選ぶ）
+// pc・iphone・ipad は配置・削除・音・ひきつぎ、-day は報告・夜・次の日・昇進・広い駅、fps は速さだけを1画面ずつ測る。
+// 1つずつ別々に起動すれば、同時に走らせられる（ポートとレポートは分かれる）。ただし FPS は低めに出るので、fps だけは単独で走らせる。
 // ブラウザは PC に入っている Edge を使う（BROWSER_CHANNEL=chrome で変更できる）。
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-const ALL = ["pc", "iphone", "ipad", "common"];
+const ALL = ["pc", "iphone", "ipad", "pc-day", "iphone-day", "ipad-day", "common", "fps"];
 const only = process.argv.slice(2);
 if (only.some((n) => !ALL.includes(n))) throw new Error(`使えるのは ${ALL.join(" / ")}`);
 const wants = (name) => !only.length || only.includes(name);
@@ -66,7 +67,7 @@ async function measure(page, seconds = 5) {
 
 /** 画面の外にはみ出した、または重なったボタン。 */
 const layoutProblems = (page) => page.evaluate(() => {
-  const boxes = [...document.querySelectorAll("#hud button, #status, #master, #eyeBack, #toast.on, #testBtn")]
+  const boxes = [...document.querySelectorAll("#hud button, #status, #master, #eyeBack, #toast.on, #testBtn, #news")]
     .filter((e) => e.getClientRects().length && !e.closest("#cards"))
     .map((e) => ({ e, name: e.id || e.dataset.mode || e.dataset.view || e.className, r: e.getBoundingClientRect() }));
   const out = boxes.filter(({ r }) => r.left < 0 || r.top < 0 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1).map((b) => `はみ出し ${b.name}`);
@@ -244,7 +245,7 @@ async function buildFlow(page, options, result) {
     await page.waitForTimeout(200);
     s = await stateOf(page);
     check(`${name}: 2本指にすると一括配置を取りやめる`, s.rows === start.rows && !s.preview && !s.cost);
-    await page.evaluate(() => window.game.rig.home());
+    await page.evaluate(() => window.game.home());
   }
 
   // 消したものも戻せる
@@ -278,6 +279,243 @@ async function buildFlow(page, options, result) {
   await press(page, options, '#modes [data-mode="look"]');
 }
 
+const hideHud = (page, hidden) => page.evaluate((h) => { document.getElementById("debugHud").style.visibility = h ? "hidden" : ""; }, hidden);
+const modalButton = (page, options, label) => press(page, options, `#card .buttons button:has-text("${label}")`);
+
+/** 大きなお知らせが画面に収まり、横にはみ出していないか。 */
+const cardProblems = (page) => page.evaluate(() => {
+  const card = document.getElementById("card"), c = card.getBoundingClientRect(), out = [];
+  if (c.left < 0 || c.top < 0 || c.right > innerWidth || c.bottom > innerHeight) out.push("カードが画面の外");
+  if (card.scrollWidth > card.clientWidth + 1) out.push("カードの横はみ出し");
+  for (const e of card.querySelectorAll("button, textarea, p, h2, h3")) {
+    const r = e.getBoundingClientRect();
+    if (r.left < c.left || r.right > c.right || e.scrollWidth > e.clientWidth + 1) out.push(`はみ出し ${e.textContent.slice(0, 12)}`);
+  }
+  return out;
+});
+
+/** けすモードのドラッグ一括削除。 */
+async function eraseFlow(page, options) {
+  const { name } = options;
+  await page.evaluate(() => { window.game.dayEnding = true; });
+  await press(page, options, '#modes [data-mode="erase"]');
+  await hideHud(page, true);
+  const start = await stateOf(page);
+  let mid;
+  const marked = () => page.evaluate(() => window.game.view.marked.size);
+  await dragCells(page, options, [3, 3], [8, 7], async () => { mid = { ...(await stateOf(page)), marked: await marked() }; await shot(page, `${name}-13-erase`); });
+  let s = await stateOf(page);
+  check(`${name}: なぞっている間は赤くなるだけで消えない`, mid.marked >= 12 && mid.rows === start.rows && mid.cost.includes("けす"), JSON.stringify([mid.marked, mid.cost]));
+  check(`${name}: はなすとまとめて消え、電車の線路は残る`, s.count === start.count - mid.marked && !s.preview && (await marked()) === 0 && (await page.evaluate(() => window.game.sim.trains.trains.length)) === 1, `${s.count - start.count} / ${s.toast}`);
+  await shot(page, `${name}-14-erased`);
+  await press(page, options, "#undoBtn");
+  await page.waitForTimeout(100);
+  s = await stateOf(page);
+  check(`${name}: 一括削除は1回のもどすで全部戻る`, s.rows === start.rows && s.coins === start.coins);
+  await tapCell(page, options, 15, 6);
+  check(`${name}: タップの削除は1つだけ`, (await stateOf(page)).count === start.count - 1);
+  await press(page, options, "#undoBtn");
+  if (options.hasTouch) {
+    await lookAt(page, 6, 7);
+    const a = await pointAt(page, options, 3, 6), b = await pointAt(page, options, 8, 8);
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+    await send("touchStart", [{ ...a, id: 0 }]);
+    await send("touchMove", [{ ...b, id: 0 }]);
+    const on = await marked();
+    await send("touchStart", [{ ...b, id: 0 }, { x: b.x, y: b.y + 90, id: 1 }]);
+    await send("touchEnd", []);
+    await cdp.detach();
+    await page.waitForTimeout(150);
+    s = await stateOf(page);
+    check(`${name}: 2本指にすると一括削除を取りやめる`, on > 0 && s.rows === start.rows && !s.preview && (await marked()) === 0);
+  }
+  await page.evaluate(() => { window.game.home(); window.game.dayEnding = false; });
+  await press(page, options, '#modes [data-mode="look"]');
+}
+
+/** しゅくだい・報告 → 夜間工事 → しごとを おわる → 次の日のボーナス。 */
+async function dayFlow(page, options, result) {
+  const { name } = options;
+  const coins = () => page.evaluate(() => window.game.progress.coins);
+  const cards = [];
+  const card = async (file) => { await page.waitForTimeout(400); await shot(page, `${name}-${file}`); cards.push(...(await cardProblems(page))); };
+  await page.evaluate(() => { window.game.dayEnding = true; });
+  await hideHud(page, true);
+
+  let c = await coins();
+  await press(page, options, "#dailyBtn");
+  await card("15-daily");
+  for (const id of ["homework", "chores", "sports"]) await press(page, options, `[data-claim="${id}"]`);
+  check(`${name}: じこしんこくで 50+30+30`, (await coins()) === c + 110 && (await page.isDisabled('[data-claim="homework"]')));
+  await press(page, options, "#sendReport"); // 何も書かなければ送らない
+  check(`${name}: からの報告は送らない`, (await coins()) === c + 110 && (await page.isVisible("#sendReport")));
+  await page.fill(".story textarea", "さんすうと ボルダリングを がんばったよ");
+  await press(page, options, '[data-mood="effort"]');
+  await card("16-daily-filled");
+  await press(page, options, "#sendReport");
+  await page.waitForSelector(".newsline");
+  await card("17-daily-done");
+  check(`${name}: できごとの報告で +50、話題に合うほめことば`, (await coins()) === c + 160 && (await page.textContent(".story")).includes("さんすう"));
+  await modalButton(page, options, "とじる");
+  await page.waitForTimeout(2500);
+  check(`${name}: きょうの ニュースが流れる`, await page.isVisible("#news"), await page.textContent("#news"));
+  result.layout.push(...(await layoutProblems(page)));
+  await shot(page, `${name}-18-news`);
+  await press(page, options, "#dailyBtn");
+  check(`${name}: 2回目はもらえない`, (await page.locator(".claims button:disabled").count()) === 3 && !(await page.isVisible("#sendReport")));
+  await modalButton(page, options, "とじる");
+
+  // 夜にする（検証ボタン）
+  await page.evaluate(() => { window.game.dayEnding = false; });
+  await hideHud(page, false);
+  await press(page, options, "#nightBtn");
+  await page.waitForSelector("#card h2");
+  await hideHud(page, true);
+  await card("19-last-train");
+  check(`${name}: 終電のお知らせ`, (await page.textContent("#card")).includes("しゅうでん が でたよ") && (await page.textContent("#card")).includes("きょうの えいぎょうは おしまい"));
+  await modalButton(page, options, "こうじへ");
+  await page.waitForTimeout(2200);
+  await shot(page, `${name}-20-night`);
+  result.night = await measure(page, 2);
+  result.layout.push(...(await layoutProblems(page)));
+  c = await coins();
+  await press(page, options, '#modes [data-mode="place"]');
+  await press(page, options, '#cards .part:has-text("ベンチ")');
+  await tapCell(page, options, 17, 7);
+  await shot(page, `${name}-21-night-place`);
+  result.layout.push(...(await layoutProblems(page)));
+  const s = await stateOf(page);
+  check(`${name}: 夜も置けて、電車も収入もない`, s.coins === c - 30 && !s.busy && (await page.evaluate(() => window.game.sim.passengers.list.length)) === 0, JSON.stringify([c, s.coins, s.toast]));
+  await press(page, options, '#modes [data-mode="look"]');
+  await page.evaluate(() => { const g = window.game; g.home(); g.setView(1); });
+  await page.waitForTimeout(300);
+  await shot(page, `${name}-22-night-2f`);
+  await page.evaluate(() => window.game.setView("all"));
+
+  await press(page, options, "#finishBtn");
+  await card("23-finished");
+  await modalButton(page, options, "おやすみ");
+  const early = await page.evaluate(() => window.game.daily.finished.early);
+  c = await coins();
+
+  // 同じ日に開き直しても、夜のまま
+  await Promise.all([page.waitForEvent("load"), page.reload()]);
+  await page.waitForSelector("#startBtn:not([disabled])", { timeout: 60000 });
+  await press(page, options, "#startBtn");
+  await page.waitForTimeout(500);
+  check(`${name}: 同じ日に開き直しても夜のまま`, await page.evaluate(() => window.game.progress.dayDone && !!window.game.daily.finished && document.body.classList.contains("night")));
+  // 保存した日付をきのうにして開き直す＝リアルで次の日になったのと同じ
+  await page.evaluate(() => {
+    const g = window.game, d = new Date();
+    g.save();
+    g.store.locked = true; // 閉じるときの自動保存で、書きかえた日付が消えないように
+    const key = "station-diorama-3d/save", data = JSON.parse(localStorage.getItem(key));
+    d.setDate(d.getDate() - 1);
+    data.daily.date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    localStorage.setItem(key, JSON.stringify(data));
+  });
+  await Promise.all([page.waitForEvent("load"), page.reload()]);
+  await page.waitForSelector("#startBtn:not([disabled])", { timeout: 60000 });
+  await hideHud(page, true);
+  await press(page, options, "#startBtn");
+  await page.waitForSelector("#card h2");
+  await card("24-morning");
+  check(`${name}: 日付が変わると朝になり、ボーナスが出る`, (await coins()) === c + (early ? 150 : 100) && (await page.textContent("#card")).includes("じぶんで おわれた ボーナス"), `${c} → ${await coins()}`);
+  await modalButton(page, options, "えきを あける");
+  check(`${name}: 次の日は、しんこくがまたできる`, await page.evaluate(() => !window.game.progress.dayDone && !window.game.daily.claimed.size && !window.game.daily.report));
+  // 検証ボタンの「つぎのひへ」
+  await hideHud(page, false);
+  const day = await page.evaluate(() => window.game.progress.day);
+  await press(page, options, "#nextDayBtn");
+  await page.waitForSelector("#card h2");
+  await modalButton(page, options, "えきを あける");
+  check(`${name}: 検証の「つぎのひへ」で次の日になる`, (await page.evaluate(() => window.game.progress.day)) === day + 1);
+  result.cards = [...new Set(cards)];
+  check(`${name}: お知らせのはみ出しなし`, !cards.length, result.cards.join(" / "));
+}
+
+/** 昇進での拡張と、いちばん広い駅を全種類のパーツでうめたときの重さ。 */
+async function areaFlow(page, options, result) {
+  const { name } = options;
+  await hideHud(page, true);
+  const promote = async (smiles, file) => {
+    await page.evaluate((n) => { const { progress } = window.game; progress.addSmiles(n - progress.smiles); }, smiles);
+    await page.waitForSelector("#card h2");
+    if (file) { await page.waitForTimeout(400); await shot(page, `${name}-25-rankup`); }
+    await modalButton(page, options, "やったー");
+    await page.waitForTimeout(600);
+  };
+  await page.evaluate(() => { window.game.home(); });
+  await page.waitForTimeout(300);
+  const at = () => page.evaluate(() => { const g = window.game, pl = [...g.map.placements.values()].find((p) => p.part === "ticket_gate"); return JSON.stringify([g.grid.worldX(pl.x), g.grid.worldZ(pl.z)]); });
+  const size = () => page.evaluate(() => `${window.game.grid.width}x${window.game.grid.depth}`);
+  const before = await at();
+  await promote(20, true);
+  await shot(page, `${name}-26-area32x16`);
+  check(`${name}: えきいんで 32x16`, (await size()) === "32x16" && (await at()) === before);
+  await promote(50);
+  await shot(page, `${name}-27-area32x24`);
+  await promote(200);
+  check(`${name}: さいごは 40x28。駅は動かず、電車も来る`, (await size()) === "40x28" && (await at()) === before && (await page.evaluate(() => window.game.sim.trains.trains.length)) === 1, await size());
+  await shot(page, `${name}-28-area40x28`);
+  result.wide = await measure(page, 3);
+
+  await fillStation(page);
+  await page.waitForTimeout(4000);
+  await shot(page, `${name}-29-big`);
+  result.big = await measure(page, 8);
+  for (const key of ["wide", "big"]) checkCalls(name, result, key);
+  await hideHud(page, false);
+}
+
+const checkCalls = (name, result, key) => check(`${name}: ドローコール 100 以下（${key}）`, result[key].callsMax <= 100, `平均 ${result[key].calls} / 最大 ${result[key].callsMax}`);
+
+/** 全種類のパーツを 2つの階に置いた、線路 3本の大きな駅（40x28 に広がってから使う）。 */
+async function fillStation(page) {
+  await page.evaluate(() => {
+    const g = window.game, add = (id, f, x, z, rot = 0) => g.map.add(id, f, x, z, rot, 0);
+    for (const z of [12, 20]) {
+      for (let x = 0; x < 40; x += 4) add("rail_straight", 0, x, z);
+      for (let x = 1; x < 39; x++) { add("platform_edge", 0, x, z + 1, 2); for (let d = 2; d < 5; d++) add("floor_normal", 0, x, z + d); }
+    }
+    for (let x = 24; x < 40; x++) for (let z = 5; z < 27; z++) add("floor_normal", 1, x, z);
+    for (let x = 0; x < 24; x++) for (let z = 15; z < 27; z++) add("floor_normal", 1, x, z);
+    add("elevator_std", 0, 16, 7, 2); add("elevator_std", 0, 30, 15, 0); add("elevator_std", 0, 30, 23, 0); add("stairs_std", 0, 8, 14, 1);
+    for (const [f, z] of [[0, 14], [0, 22], [1, 22], [1, 11]]) for (let x = 24; x < 38; x += 3) {
+      add(["vending_machine", "ticket_machine", "station_sign", "bench_std", "vending_machine"][(x / 3) % 5 | 0], f, x, z);
+    }
+    for (let x = 24; x < 40; x++) add("fence_rail", 1, x, 26);
+    for (const x of [26, 27, 28]) add("ticket_gate", 1, x, 18);
+    add("station_exit", 1, 32, 25);
+    g.mapChanged();
+    g.sim.update(0.01);
+    for (const t of g.sim.trains.trains) t.wait = 0; // 3本がいっしょに来る、いちばん重い場面
+  });
+}
+
+/** 書き出した文字列を読み込む。上書き確認のあと、ページが読み直される。 */
+async function importCode(page, options, code) {
+  await press(page, options, "#menuBtn");
+  await press(page, options, '#card button:has-text("データひきつぎ")');
+  await press(page, options, '#card button:has-text("よみこむ")');
+  await page.fill("#card textarea", code);
+  await press(page, options, '#card .buttons button:has-text("よみこむ")');
+  await shot(page, `${options.name}-7-confirm`);
+  await Promise.all([page.waitForEvent("load"), press(page, options, '#card button:has-text("はい、よみこむ")')]);
+  await page.waitForSelector("#startBtn:not([disabled])", { timeout: 60000 });
+}
+
+async function exportCode(page, options) {
+  await press(page, options, "#menuBtn");
+  await press(page, options, '#card button:has-text("データひきつぎ")');
+  await press(page, options, '#card button:has-text("かきだす")');
+  const code = await page.inputValue("#card textarea");
+  await shot(page, `${options.name}-6-export`);
+  await press(page, options, '#card button:has-text("とじる")');
+  return code;
+}
+
 /** 上と下の部品にはさまれた、駅が見える帯の高さの割合。 */
 const openRatio = (page) => page.evaluate(() => {
   const rects = (q) => [...document.querySelectorAll(q)].map((e) => e.getBoundingClientRect()).filter((r) => r.height);
@@ -300,6 +538,7 @@ try {
     await page.waitForTimeout(6000);
     check(`${name}: 開始の操作で音が動く`, await page.evaluate(() => window.audioContexts === 1 && window.game.audio.state === "running"));
     result.all = await measure(page);
+    checkCalls(name, result, "all");
     const outside = await page.evaluate(() => {
       const { grid, rig } = window.game;
       const cells = [[0, 0], [grid.width - 1, 0], [0, grid.depth - 1], [grid.width - 1, grid.depth - 1]];
@@ -346,28 +585,17 @@ try {
     }
 
     await buildFlow(page, options, result);
+    await eraseFlow(page, options);
 
     // データひきつぎ：書き出し → さいしょから → 読み込み → 元に戻る
-    await press(page, options, "#menuBtn");
-    await press(page, options, '#card button:has-text("データひきつぎ")');
-    await press(page, options, '#card button:has-text("かきだす")');
-    const code = await page.inputValue("#card textarea");
-    await shot(page, `${name}-6-export`);
-    await press(page, options, '#card button:has-text("とじる")');
+    const code = await exportCode(page, options);
     const marker = await page.evaluate(() => {
       window.game.progress.adjustCoins(4321);
       window.game.save();
       return window.game.progress.coins;
     });
     const before = await page.evaluate((c) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(c.slice(8)), (x) => x.charCodeAt(0)))).progress.coins, code);
-    await press(page, options, "#menuBtn");
-    await press(page, options, '#card button:has-text("データひきつぎ")');
-    await press(page, options, '#card button:has-text("よみこむ")');
-    await page.fill("#card textarea", code);
-    await press(page, options, '#card .buttons button:has-text("よみこむ")');
-    await shot(page, `${name}-7-confirm`);
-    await Promise.all([page.waitForEvent("load"), press(page, options, '#card button:has-text("はい、よみこむ")')]);
-    await page.waitForSelector("#startBtn:not([disabled])", { timeout: 60000 });
+    await importCode(page, options, code);
     const after = await page.evaluate(() => window.game.progress.coins);
     check(`${name}: 読み込んだデータが自動保存で上書きされない`, after === before && after !== marker, `書き出し時 ${before} / 変更後 ${marker} / 読み込み後 ${after}`);
 
@@ -389,6 +617,35 @@ try {
     await press(page, options, '#modes [data-mode="place"]');
     await page.waitForTimeout(500);
     check(`${name}: 「おと なし」では AudioContext を作らない`, (await page.evaluate(() => window.audioContexts)) === 0);
+    await context.close();
+  }
+
+  for (const options of VIEWPORTS.filter((v) => wants(`${v.name}-day`))) {
+    const { context, page } = await open(options);
+    const result = (report.viewports[`${options.name}-day`] = { layout: [] });
+    await press(page, options, "#startBtn");
+    await page.waitForTimeout(500);
+    await dayFlow(page, options, result);
+    await areaFlow(page, options, result);
+    const code = await exportCode(page, options), rows = (await stateOf(page)).rows;
+    await importCode(page, options, code);
+    check(`${options.name}: 広がった駅も、ひきつぎで同じ広さに戻る`, (await page.evaluate(() => window.game.grid.width === 40 && window.game.map.railRows().length === 3)) && (await stateOf(page)).rows === rows);
+    await context.close();
+  }
+
+  for (const options of wants("fps") ? VIEWPORTS : []) {
+    const { context, page } = await open(options);
+    const result = (report.viewports[`${options.name}-fps`] = { layout: [] });
+    await press(page, options, "#startBtn");
+    await page.waitForTimeout(5000);
+    result.all = await measure(page, 3);
+    await page.evaluate(() => window.game.progress.addSmiles(200));
+    await page.waitForSelector("#card h2");
+    await modalButton(page, options, "やったー");
+    await fillStation(page);
+    await page.waitForTimeout(3000);
+    result.big = await measure(page, 4);
+    check(`${options.name}: 単独で 60fps 以上`, result.all.fps >= 58 && result.big.fps >= 58, `ふつう ${result.all.fps} / 大きな駅 ${result.big.fps}`);
     await context.close();
   }
 

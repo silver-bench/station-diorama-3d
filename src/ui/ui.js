@@ -27,6 +27,8 @@ export class UI {
     $("eyeBtn").onclick = () => handlers.eye();
     $("eyeBack").onclick = () => handlers.eyeBack();
     $("menuBtn").onclick = () => handlers.menu();
+    $("dailyBtn").onclick = () => handlers.daily();
+    $("finishBtn").onclick = () => handlers.finish();
     $("master").onclick = () => this.say(this.lastWords);
     // iPad のページ拡大を止める。
     document.addEventListener("gesturestart", (e) => e.preventDefault());
@@ -73,6 +75,31 @@ export class UI {
     if (b) b.textContent = m ? "🔇 おと なし" : "🔊 おと あり";
   }
 
+  /** 夜間工事モードの見た目と、「しごとを おわる」ボタン。 */
+  setNight(on, finished) {
+    document.body.classList.toggle("night", on);
+    document.querySelector('meta[name="theme-color"]').content = on ? "#25386b" : "#bfe6f7";
+    $("finishBtn").hidden = !on;
+    $("finishBtn").textContent = finished ? "🌙 きょうは おわり。また あした！" : "🌙 きょうの しごとを おわる";
+    $("finishBtn").classList.toggle("done", finished);
+  }
+
+  /** 画面のいちばん上に「きょうの ニュース」を 2 回流す。その間だけ、ほかの部品を少し下げる。 */
+  news(text) {
+    const e = $("news"), line = e.querySelector("span > i");
+    clearTimeout(this.newsTimer);
+    line.textContent = text;
+    e.hidden = false;
+    document.body.classList.add("news");
+    line.style.animation = "none";
+    const seconds = (e.offsetWidth + line.offsetWidth) / 90;
+    line.style.animation = `news ${seconds}s linear 2`;
+    this.newsTimer = setTimeout(() => {
+      e.hidden = true;
+      document.body.classList.remove("news");
+    }, seconds * 2000);
+  }
+
   setEye(on) {
     $("hud").hidden = on;
     $("eyeBack").hidden = !on;
@@ -85,7 +112,7 @@ export class UI {
     const from = this.config.ranks[p.rank].min, next = p.nextRank;
     $("bar").firstElementChild.style.width = `${next ? ((p.smiles - from) / (next.min - from)) * 100 : 100}%`;
     $("nextText").textContent = next ? `あと ${next.min - p.smiles}えがおで しょうしん！` : "さいこうの えきちょう！";
-    $("day").textContent = `${p.day}にちめ`;
+    $("day").textContent = `${p.day}にちめ${p.dayDone ? " 🌙" : ""}`;
     $("trainDots").replaceChildren(...Array.from({ length: this.config.day.trainsPerDay }, (_, i) => el("span", { textContent: "🚃", className: i < p.trains ? "" : "off" })));
     for (const { b, cost } of this.parts.values()) b.classList.toggle("poor", cost > p.coins);
   }
@@ -125,7 +152,7 @@ export class UI {
     t.style.top = "";
     const left = (innerWidth - t.offsetWidth) / 2, right = left + t.offsetWidth;
     let top = parseFloat(getComputedStyle(t).top);
-    for (const e of [$("status"), $("master"), ...$("right").querySelectorAll("button")]) {
+    for (const e of [$("news"), $("status"), $("master"), ...$("right").querySelectorAll("button")]) {
       const r = e.getBoundingClientRect();
       if (r.width && r.left < right && left < r.right) top = Math.max(top, r.bottom + 10);
     }
@@ -245,20 +272,93 @@ export class UI {
 
   rankUp(name, comment) {
     return this.modal(
-      [el("div", { className: "big", textContent: "🎉🎖️🎉" }), el("h2", { textContent: `「${name}」に しょうしん！` }), this.talk(comment)],
+      [el("div", { className: "big", textContent: "🎉🎖️🎉" }), el("h2", { textContent: `「${name}」に しょうしん！` }),
+        el("p", { className: "strong", textContent: "🚧 こうじが おわって、えきが ひろがったよ！" }), this.talk(comment)],
       [{ label: "やったー！", value: true }],
     );
   }
 
-  report(day, stats, comment) {
+  /** 終電のお知らせと、その日のレポート。 */
+  lastTrain(day, stats, comment) {
     const row = (name, value) => el("tr", {}, el("td", { textContent: name }), el("td", { textContent: value }));
     return this.modal(
       [
-        el("h2", { textContent: `${day}にちめの えきレポート` }),
+        el("h2", { textContent: "🌙 しゅうでん が でたよ！" }),
+        el("p", { className: "strong", textContent: "きょうの えいぎょうは おしまい" }),
+        el("small", { textContent: `${day}にちめの えきレポート` }),
         el("table", {}, row("🚃 のった ひと", `${stats.boarded}にん`), row("🚶 おりた ひと", `${stats.alighted}にん`), row("😊 えがお", `${stats.smiles}こ`), row("🪙 かせいだ コイン", `${stats.coins}まい`)),
         this.talk(comment),
       ],
-      [{ label: "つぎの ひへ ▶", value: true }],
+      [{ label: "🔨 よるの こうじへ", value: true }],
     );
+  }
+
+  finished(time, comment) {
+    const [h, m] = time.split(":").map(Number);
+    return this.modal(
+      [el("div", { className: "big", textContent: "🌙✨" }), el("h2", { textContent: "きょうも おつかれさま！" }),
+        el("p", { className: "strong", textContent: `${h}じ ${m}ふんに じぶんで おわれたよ！` }), this.talk(comment)],
+      [{ label: "おやすみなさい", value: true }],
+    );
+  }
+
+  /** rows は [なまえ, コイン] のボーナス。 */
+  morning(day, rows, comment) {
+    return this.modal(
+      [el("div", { className: "big", textContent: "☀️" }), el("h2", { textContent: "あさに なったよ！" }),
+        el("p", { className: "strong", textContent: `${day}にちめの はじまり` }),
+        ...(rows.length ? [el("table", {}, ...rows.map(([name, coins]) => el("tr", {}, el("td", { textContent: name }), el("td", { textContent: `+${coins}🪙` }))))] : []),
+        this.talk(comment)],
+      [{ label: "えきを あける！", value: true }],
+    );
+  }
+
+  // ---- きょうの ほうこく＆しゅくだい ----
+
+  /** on.claim(id) はもらえたコインを、on.report({ text, mood }) は師匠の答え { comment, news } を返す。 */
+  daily({ claims, claimed, report, reportCoins, moods, max }, on) {
+    const list = el("div", { className: "claims" }, ...claims.map(({ id, label, coins }) => {
+      const b = el("button", { type: "button" }, el("span", { textContent: label }), el("b"));
+      b.dataset.claim = id;
+      const draw = (done) => {
+        b.disabled = done;
+        b.lastChild.textContent = done ? "✅" : `+${coins}🪙`;
+      };
+      b.onclick = () => { if (on.claim(id)) draw(true); };
+      draw(claimed.has(id));
+      return b;
+    }));
+
+    const story = el("div", { className: "story" });
+    const answer = ({ comment, news }) => story.replaceChildren(this.talk(comment), el("p", { className: "newsline", textContent: `🗞️ ${news}` }), el("small", { textContent: "つぎの ほうこくは また あした！" }));
+    const form = () => {
+      let mood = "";
+      const area = el("textarea", { rows: 2, maxLength: max, placeholder: "きょう あった ことを ひとこと どうぞ" });
+      const faces = moods.map(({ id, label }) => {
+        const b = el("button", { type: "button", textContent: label });
+        b.dataset.mood = id;
+        b.onclick = () => {
+          mood = mood === id ? "" : id;
+          for (const f of faces) f.setAttribute("aria-pressed", f.dataset.mood === mood);
+        };
+        b.setAttribute("aria-pressed", false);
+        return b;
+      });
+      const send = el("button", { type: "button", id: "sendReport", textContent: `📣 ほうこくする（+${reportCoins}🪙）` });
+      send.onclick = async () => {
+        const text = area.value.trim();
+        if (!text && !mood) {
+          area.placeholder = "ひとこと かくか、きもちを えらんでね";
+          return;
+        }
+        send.disabled = true; // 2回おしても 1回だけ
+        answer(await on.report({ text, mood }));
+        story.scrollIntoView({ block: "nearest" });
+      };
+      story.replaceChildren(el("h3", { textContent: "きょうの できごと" }), area, el("div", { className: "moods" }, ...faces), send);
+    };
+    if (report) answer(report);
+    else form();
+    return this.modal([el("h2", { textContent: "📝 きょうの ほうこく" }), list, story], [{ label: "とじる", value: null, style: "plain" }]);
   }
 }

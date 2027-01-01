@@ -18,11 +18,10 @@ export class Simulation {
     this.elevators = new ElevatorSystem(map, config);
     this.passengers = new PassengerSystem({ map, nav: this.nav, trains: this.trains, elevators: this.elevators, progress, bus, config, random });
     this.time = 0;
-    bus.on("train:departed", () => {
-      if (progress.dayDone) return; // 同時に複数の電車が出たとき
-      progress.countTrain();
-      if (progress.dayDone) bus.emit("day:end");
-    });
+    // 走っている電車も数えて、1日の本数をこえる電車は出さない。最後の電車が出たとき、ほかの電車は残らない。
+    this.trains.canStart = () => progress.trains + this.trains.trains.filter((t) => t.phase !== "away").length < config.day.trainsPerDay;
+    bus.on("train:departed", () => { if (!progress.dayDone) progress.countTrain(); });
+    this.wasOpen = !progress.dayDone; // 営業中に dayDone になった瞬間を見つけるため
   }
 
   mapChanged() {
@@ -32,12 +31,38 @@ export class Simulation {
     this.passengers.onMapChanged();
   }
 
-  /** プリセットへ戻すとき。乗客も電車も最初の状態にする。 */
+  /** プリセットへ戻すときと、夜・朝になったとき。乗客も電車も最初の状態にする。 */
   restart() {
+    this.wasOpen = !this.progress.dayDone;
     this.passengers.clear();
     this.trains.trains = [];
     this.elevators.cars.clear();
     this.mapChanged();
+  }
+
+  /** 終電が出たあと。お客さんも電車もいなくなり、駅は夜になる。 */
+  closeDay() {
+    this.restart();
+    this.bus.emit("day:end");
+  }
+
+  /** 次の日の朝。 */
+  openDay() {
+    this.progress.nextDay();
+    this.restart();
+  }
+
+  /** 昇進で使えるようになった広さを反映する。広がったら true。 */
+  syncArea() {
+    if (!this.map.expandTo(this.progress.area)) return false;
+    this.mapChanged();
+    this.bus.emit("area:open");
+    return true;
+  }
+
+  /** 電車の通り道の線路か。まとめて消すときは、電車がいなくても守る。 */
+  isRouteRail(pl) {
+    return this.map.part(pl).behavior === "rail" && this.trains.trains.some((t) => t.f === pl.floor && t.z === pl.z);
   }
 
   /** 消せない理由。消せるなら null。電車が走っている行の線路だけは守る。 */
@@ -72,6 +97,9 @@ export class Simulation {
       this.trains.update(h);
       this.elevators.update(h);
       this.passengers.update(h);
+      // 乗客や電車をたどっている途中で変えないよう、1歩が終わってから反映する。
+      this.syncArea();
+      if (this.wasOpen && this.progress.dayDone) return this.closeDay();
     }
   }
 }

@@ -39,11 +39,14 @@ export class Progress {
 
   rankFor(smiles) { return this.config.ranks.findLastIndex((r) => smiles >= r.min); }
   get rankName() { return this.config.ranks[this.rank].name; }
+  /** いまの階級で使えるマップの広さと、次に広がる広さ（最大なら null）。 */
+  get area() { return this.config.ranks[this.rank].area; }
+  get nextArea() { return this.nextRank?.area ?? null; }
   get nextRank() { return this.config.ranks[this.rank + 1] ?? null; }
 
   /** お客さんから受け取ったコイン。レポートに集計する。 */
   earn(n) {
-    if (!n) return;
+    if (!n || this.dayDone) return; // 夜間工事中の収入はない
     if (this.testMode) this.realCoins += n;
     else this.coins += n;
     this.stats.coins += n;
@@ -84,7 +87,11 @@ export class Progress {
     this.bus.emit("progress");
   }
 
+  /** 1日の営業が終わった（終電のあと、次の日まで）。夜間工事モードになる。 */
   get dayDone() { return this.trains >= this.config.day.trainsPerDay; }
+
+  /** ?debug=1 の「よるにする」。 */
+  skipToNight() { this.trains = this.config.day.trainsPerDay; }
 
   nextDay() {
     this.day++;
