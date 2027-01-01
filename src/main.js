@@ -71,7 +71,7 @@ class Game {
     this.view = new StationView(scene, this.map, this.library, this.sim, CONFIG);
     this.preview = new PlacementPreview(scene, this.map, this.library);
     this.gridLines = createGridLines(scene, this.grid);
-    this.rig = new CameraRig(canvas, this.grid, CONFIG.passenger.eyeHeight);
+    this.rig = new CameraRig(canvas, this.grid, CONFIG.passenger.eyeHeight, scene.fog);
     this.ui = new UI(CONFIG, {
       mode: (m) => { this.audio.play("tap"); this.setMode(m); },
       view: (v) => { this.audio.play("tap"); this.setView(v); },

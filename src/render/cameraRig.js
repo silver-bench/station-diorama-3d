@@ -3,10 +3,13 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 const { ROTATE, PAN, DOLLY } = THREE.MOUSE;
 const NONE = -1;
+const MAX_DISTANCE = 62;
 
 /** 神の視点（OrbitControls）と、乗客の目線の 2 つを切り替えるカメラ。 */
 export class CameraRig {
-  constructor(canvas, grid, eyeHeight) {
+  constructor(canvas, grid, eyeHeight, fog) {
+    this.fog = fog;
+    this.fogRange = [fog.near, fog.far];
     this.canvas = canvas;
     this.grid = grid;
     this.eyeHeight = eyeHeight;
@@ -15,7 +18,7 @@ export class CameraRig {
     c.enableDamping = true;
     c.dampingFactor = 0.12;
     c.minDistance = 6;
-    c.maxDistance = 62;
+    c.maxDistance = MAX_DISTANCE;
     c.maxPolarAngle = 1.45;
     c.zoomSpeed = 0.9;
     this.subject = null;
@@ -24,10 +27,35 @@ export class CameraRig {
 
   /** 画面の縦横比に合わせて、駅全体が入る位置に戻す。 */
   home() {
-    const fit = Math.max(1, 1.35 / this.camera.aspect);
+    const portrait = this.camera.aspect < 1;
+    const offset = new THREE.Vector3(-10, 17.5, 21);
     this.controls.target.set(0.5, 1.2, 0.5);
-    this.camera.position.copy(this.controls.target).add(new THREE.Vector3(-10, 17.5, 21).multiplyScalar(fit));
+    if (portrait) offset.setLength(this.fitDistance(offset.clone().normalize()));
+    else offset.multiplyScalar(Math.max(1, 1.35 / this.camera.aspect));
+    this.controls.maxDistance = portrait ? Math.max(MAX_DISTANCE, offset.length()) : MAX_DISTANCE;
+    this.camera.position.copy(this.controls.target).add(offset);
     this.controls.update();
+  }
+
+  /** dir の向きから見て、マップの四すみ（1F と 2F）が画面に入る、いちばん近い距離。 */
+  fitDistance(dir) {
+    const { width, depth, top } = this.grid;
+    const corners = [];
+    for (const x of [-width / 2, width / 2]) {
+      for (const z of [-depth / 2, depth / 2]) for (const y of [0, this.grid.floorY(top)]) corners.push(new THREE.Vector3(x, y, z));
+    }
+    const camera = this.camera.clone(), v = new THREE.Vector3();
+    let near = 10, far = 180;
+    for (let i = 0; i < 20; i++) {
+      const d = (near + far) / 2;
+      camera.position.copy(this.controls.target).addScaledVector(dir, d);
+      camera.lookAt(this.controls.target);
+      camera.updateMatrixWorld();
+      const inside = corners.every((c) => { v.copy(c).project(camera); return Math.abs(v.x) <= 0.96 && Math.abs(v.y) <= 0.96; });
+      if (inside) far = d;
+      else near = d;
+    }
+    return far;
   }
 
   /** みるモード以外では、1本指と左ボタンを配置・削除のために空ける。 */
@@ -67,6 +95,10 @@ export class CameraRig {
 
   update(dt) {
     const p = this.subject;
+    // 縦画面で遠くから見るときは、駅がかすまないように霧も遠ざける。
+    const back = !p && this.camera.aspect < 1 ? Math.max(0, this.camera.position.distanceTo(this.controls.target) - 45) : 0;
+    this.fog.near = this.fogRange[0] + back;
+    this.fog.far = this.fogRange[1] + back;
     if (p) {
       const diff = Math.atan2(Math.sin(p.heading - this.yaw), Math.cos(p.heading - this.yaw));
       this.yaw += diff * Math.min(1, dt * 4);

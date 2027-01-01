@@ -221,6 +221,16 @@ try {
     await page.waitForTimeout(6000);
     check(`${name}: 開始の操作で音が動く`, await page.evaluate(() => window.audioContexts === 1 && window.game.audio.state === "running"));
     result.all = await measure(page);
+    const outside = await page.evaluate(() => {
+      const { grid, rig } = window.game;
+      const cells = [[0, 0], [grid.width - 1, 0], [0, grid.depth - 1], [grid.width - 1, grid.depth - 1]];
+      return cells.filter(([x, z]) => {
+        const v = rig.controls.target.clone().set(grid.worldX(x), 0, grid.worldZ(z)).project(rig.camera);
+        return Math.abs(v.x) > 1 || Math.abs(v.y) > 1;
+      });
+    });
+    // 縦画面は、最初からマップの四すみが入る。横画面はこれまでの近さのまま。
+    if (options.viewport.width < options.viewport.height) check(`${name}: マップの四すみが画面に入る`, !outside.length, JSON.stringify(outside));
     await shot(page, `${name}-2-play`);
     result.layout = await layoutProblems(page);
 
