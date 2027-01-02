@@ -68,7 +68,8 @@ export class TrafficSystem {
   /** 電車が、駅のその側（-1：左 / 1：右）の道路を通っている、またはもうすぐ通るか。 */
   isBusy({ z, side }) {
     const t = this.trains.trains.find((o) => o.f === 0 && o.z === z);
-    if (!t || t.phase === "away") return false;
+    if (!t) return false;
+    if (t.phase === "away") return side < 0 && this.trains.isNear(t);
     const { originX } = this.town.grid, { outer } = this.town.cfg, half = (t.spec.cars * t.spec.carLength) / 2;
     if (side < 0) return t.phase === "arriving" && t.x - half < -originX - 1;
     return (t.phase === "departing" && t.x - half < this.town.width - originX + outer) || (t.phase === "stopped" && (t.closing || t.t > this.trains.cfg.dwell - 2));

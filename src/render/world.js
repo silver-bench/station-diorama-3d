@@ -1,12 +1,13 @@
 import * as THREE from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { COLORS, NIGHT, SOLID, bake, mat, textureMat } from "./materials.js";
-import { SIDEWALK_EDGE, sidewalkGeometries } from "./outsideView.js";
+import { COLORS, NIGHT, SOLID, mat, textureMat } from "./materials.js";
+import { SIDEWALK_EDGE, drawGround } from "./groundView.js";
+import { Mesher } from "./mesher.js";
 import { ShapeBuilder, toGroup } from "./shapeBuilder.js";
 import { nextMat } from "./townView.js";
 
 const DAY = { sky: "#bfe6f7", hemiSky: "#f4fbff", hemiGround: "#b9c9a4", hemi: 1.9, sun: "#fff3dc", sunPower: 2.1, line: "#2f6fa8" };
 const DARK = { sky: "#25386b", hemiSky: "#a9bdf5", hemiGround: "#5b6690", hemi: 1.25, sun: "#b9caff", sunPower: 0.85, line: "#a9d0ff" };
+const LINE_Y = 0.012; // 編集中のマス目。広場の舗装のすぐ上
 const NIGHT_TIME = 1.6; // 昼と夜が入れかわる秒数
 
 /** レンダラー・光・まわりの景色。maxArea はマップがいちばん広がったときの大きさ。 */
@@ -69,34 +70,37 @@ export class World {
   // ---- 広さ ----
 
   /**
-   * 使える広さと、外周の歩道と、次に広がる場所（next。なければ null）を表示する。rows は線路が外へのびている行で、フェンスを立てない。
+   * 使える広さと、広場と外周の歩道（yard。core/world/yard.js）と、次に広がる場所（next。なければ null）を表示する。rows は線路が外へのびている行で、フェンスを立てない。
    * 外周に道路があるとき（hasRoad）は、フェンスやコーンは出さない（看板は townView.js が道路の外に立てる）。変わったときだけ作り直す。
    */
-  setArea(next, rows, outside, hasRoad) {
+  setArea(next, rows, outside, hasRoad, yard) {
     const { grid } = this;
     if (hasRoad) next = null;
-    const key = JSON.stringify([grid.width, grid.depth, next, rows]);
+    const size = JSON.stringify([grid.width, grid.depth, next, rows]);
+    const key = JSON.stringify([size, hasRoad, [...yard.paved].join(" "), [...yard.path].join(" "), yard.beds, yard.street]);
     if (key === this.areaKey) return;
     this.areaKey = key;
     const x0 = -grid.originX, z0 = -grid.originZ, x1 = x0 + grid.width, z1 = z0 + grid.depth;
 
-    const plane = (color, a, c, b, d, y) => bake(new THREE.PlaneGeometry(b - a, d - c).rotateX(-Math.PI / 2).translate((a + b) / 2, y, (c + d) / 2), mat(color));
-    const layers = [plane("#a9d486", -130, -130, 140, 140, -1.06)];
+    const b = new Mesher(), plane = (color, a, c, e, d, y) => b.at().flat(mat(color), e - a, d - c, (a + e) / 2, y, (c + d) / 2);
+    plane("#a9d486", -130, -130, 140, 140, -1.06);
     if (next) {
-      layers.push(plane("#b6d08f", x0, z0, x0 + this.maxArea.width, z0 + this.maxArea.depth, -1.045));
-      layers.push(plane("#cbcf9f", x0, z0, x0 + next.width, z0 + next.depth, -1.03));
+      plane("#b6d08f", x0, z0, x0 + this.maxArea.width, z0 + this.maxArea.depth, -1.045);
+      plane("#cbcf9f", x0, z0, x0 + next.width, z0 + next.depth, -1.03);
     }
-    layers.push(plane("#d8cfb4", x0, z0, x1, z1, -1.01), ...sidewalkGeometries(outside));
+    drawGround(b, outside, yard, hasRoad);
     this.ground.geometry.dispose();
-    this.ground.geometry = mergeGeometries(layers);
+    this.ground.geometry = b.build();
+    if (size === this.sizeKey) return;
+    this.sizeKey = size;
 
     this.works.traverse((o) => o.geometry?.dispose());
     this.works.clear();
     if (next) this.works.add(...buildWorks({ x0, z0, x1, z1, x2: x0 + next.width, z2: z0 + next.depth }, rows.map((z) => grid.worldZ(z))).children);
 
     const pts = [];
-    for (let x = x0; x <= x1; x++) pts.push(x, 0, z0, x, 0, z1);
-    for (let z = z0; z <= z1; z++) pts.push(x0, 0, z, x1, 0, z);
+    for (let x = x0; x <= x1; x++) pts.push(x, LINE_Y, z0, x, LINE_Y, z1);
+    for (let z = z0; z <= z1; z++) pts.push(x0, LINE_Y, z, x1, LINE_Y, z);
     this.lines.geometry.dispose();
     this.lines.geometry = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
 

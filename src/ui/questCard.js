@@ -55,7 +55,30 @@ function crowd({ now, off, on }) {
   return el("div", { className: "crowd" }, row("いま", now, "now"), row("おりる", off, "off"), row("のる", on, "on"));
 }
 
-const picture = (quest) => (quest.clock ? clockFace(quest.clock) : quest.people ? crowd(quest.people) : null);
+/** しいれ。「あと なんこ」は、あいた わくを数えられる。まとめ数えは、1はこずつの まとまりで見せる。 */
+function goods({ icon, have, goal, per, boxes }) {
+  const box = (n, full = n) => el("div", { className: `box${n > 5 ? " ten" : ""}` }, ...Array.from({ length: n }, (_, i) => el("span", { textContent: i < full ? icon : "", className: i < full ? "" : "empty" })));
+  return el("div", { className: "goods" }, ...(goal ? Array.from({ length: Math.ceil(goal / 10) }, (_, k) => box(Math.min(10, goal - k * 10), have - k * 10)) : Array.from({ length: boxes }, () => box(per))));
+}
+
+/** かぞくの きっぷ。おとなと こどもの、ねだんと人数。 */
+function familyRow({ adult, child, adults, children }) {
+  const row = (icon, name, price, n) => el("div", {}, el("span", { textContent: icon.repeat(n) }), el("b", { textContent: `${name} ${price}えん × ${n}にん` }));
+  return el("div", { className: "family" }, row("🧑", "おとな", adult, adults), row("🧒", "こども", child, children));
+}
+
+/** しゃりょう。1りょうに のれる人数を、まどの 人のしるしで見せる。 */
+function carRow({ per, cars }) {
+  return el("div", { className: "cars" }, ...Array.from({ length: cars }, (_, i) => el("div", {}, el("small", { textContent: `${i + 1}りょうめ` }), el("span", { textContent: "🧍".repeat(per) }))));
+}
+
+function picture(quest) {
+  if (quest.clock) return clockFace(quest.clock);
+  if (quest.people) return crowd(quest.people);
+  if (quest.goods) return goods(quest.goods);
+  if (quest.family) return familyRow(quest.family);
+  return quest.cars ? carRow(quest.cars) : null;
+}
 
 function optionLabel(quest, option) {
   if (quest.items) return lostItem(option);
@@ -77,7 +100,7 @@ export function questBody(quest, type, { answer, solved, talk }) {
     hint.hidden = false;
     hint.scrollIntoView({ block: "nearest" });
   };
-  const head = [el("h2", { textContent: `${meta.icon} ${meta.title}` }), talk(quest.text, FACES[type] ?? FACES.normal)];
+  const head = [el("h2", {}, `${meta.icon} ${meta.title} `, el("small", { className: "lv", textContent: `Lv.${quest.level}` })), talk(quest.text, FACES[type] ?? FACES.normal)];
   const pic = picture(quest);
   if (pic) head.push(pic);
   return [...head, quest.input === "coins" ? coinTray(tryAnswer) : optionList(quest, tryAnswer), hint];

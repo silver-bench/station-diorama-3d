@@ -1,5 +1,8 @@
 // 小1かんじ図鑑。字のデータは data/kanji_grade1.json。問題に正解した字を覚え、まだの字から先に出題する。
 
+/** はじめのレベルで先に出す、かんたんな字。 */
+const EASY = new Set("一二三四五六七八九十日月火水木金土山川田人子口目耳手足力上下中大小犬");
+
 export class KanjiBook {
   constructor(json, config) {
     this.cfg = config.kanji;
@@ -12,10 +15,10 @@ export class KanjiBook {
   get count() { return this.got.size; }
   get total() { return this.list.length; }
 
-  /** 次に出す字。まだの字があれば、その中から選ぶ。avoid は、つづけて同じ字を出さないため。 */
-  next(random = Math.random, avoid = null) {
-    const fresh = this.list.filter((k) => !this.got.has(k.c));
-    const pool = fresh.length ? fresh : this.list;
+  /** 次に出す字。まだの字があれば、その中から選ぶ。avoid は、つづけて同じ字を出さないため。easy なら、かんたんな字を先に出しきる。 */
+  next(random = Math.random, avoid = null, easy = false) {
+    const fresh = this.list.filter((k) => !this.got.has(k.c)), simple = easy ? fresh.filter((k) => EASY.has(k.c)) : [];
+    const pool = simple.length ? simple : fresh.length ? fresh : this.list;
     const other = pool.filter((k) => k.c !== avoid);
     const from = other.length ? other : pool;
     return from[Math.floor(random() * from.length)];

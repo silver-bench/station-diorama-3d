@@ -1,15 +1,13 @@
-import { createQuest, judgeQuest } from "./quests.js";
+import { createQuest, judgeQuest, rewardFor } from "./quests.js";
 
 /**
  * えきちょうの おしごとラッシュ。電車がついたとき、1日に 2〜3 回だけボタンが出る（offer）。おさなければ、そのまま消える。
  * おすと 3問つづけて出る。とちゅうで「あとで」を押しても、ボタンが残っている間は、同じ問題から続けられる。
  */
 export class RushSystem {
-  constructor({ trains, progress, book, bus, config, random = Math.random }) {
-    Object.assign(this, { trains, progress, book, bus, random });
+  constructor({ trains, progress, book, settings, bus, config, random = Math.random }) {
+    Object.assign(this, { trains, progress, book, settings, bus, random });
     this.cfg = config.rush;
-    this.perDay = config.day.trainsPerDay;
-    this.levelEvery = config.service.levelEvery;
     this.offer = null; // { left: のこりの秒数, quests, i }
     bus.on("train:stopped", () => this.arrive());
     this.begin();
@@ -20,7 +18,7 @@ export class RushSystem {
     this.close();
     const [min, max] = this.cfg.perDay;
     const n = min + Math.floor(this.random() * (max - min + 1)) - this.progress.rushes;
-    const rest = Array.from({ length: this.perDay }, (_, i) => i).filter((i) => i >= this.progress.trains);
+    const rest = Array.from({ length: this.progress.dayTrains }, (_, i) => i).filter((i) => i >= this.progress.trains);
     while (rest.length > Math.max(0, n)) rest.splice(Math.floor(this.random() * rest.length), 1);
     this.plan = rest;
   }
@@ -55,14 +53,16 @@ export class RushSystem {
     this.bus.emit("rush:end");
   }
 
-  get total() { return this.cfg.kinds.length; }
+  get total() { return this.cfg.slots.length; }
 
   /** ボタンをおした。いまの問題 { quest, no, total } を返す。ボタンがもう消えていれば null。 */
   open() {
     const o = this.offer;
     if (!o) return null;
-    const level = (kind) => Math.floor((this.progress.helpedTotal[kind] ?? 0) / this.levelEvery);
-    o.quests ??= this.cfg.kinds.map((kind) => createQuest(kind, this.random, level(kind), { book: this.book }));
+    const { level } = this.settings, make = (slot) => createQuest(slot[Math.floor(this.random() * slot.length)], this.random, level, { book: this.book });
+    o.quests ??= this.cfg.slots.map(make);
+    // とちゅうで むずかしさを変えたら、まだ答えていない問題から作り直す。
+    if (o.quests[o.i].level !== level) o.quests = o.quests.map((q, i) => (i < o.i ? q : make(this.cfg.slots[i])));
     return { quest: o.quests[o.i], no: o.i + 1, total: this.total };
   }
 
@@ -77,7 +77,8 @@ export class RushSystem {
     if (!result.ok) return result;
     const char = quest.char ?? null;
     if (++o.i < this.total) return { ok: true, done: false, char };
-    const { coins, smiles } = this.cfg;
+    // ボーナスは、3問のうちの いちばん低いレベルで決まる。
+    const coins = rewardFor(this.cfg.coins, Math.min(...o.quests.map((q) => q.level))), { smiles } = this.cfg;
     this.close();
     this.progress.earn(coins);
     this.progress.addSmiles(smiles);

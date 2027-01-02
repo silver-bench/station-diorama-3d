@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { CONFIG } from "../core/config.js";
 import { CARS } from "../core/sim/traffic.js";
-import { tramPoint } from "../core/world/linePath.js";
+import { crossingRise, tramPoint } from "../core/world/linePath.js";
 import { BUILDINGS } from "../core/world/town.js";
 import { SOLID, fitText, mat, textureMat } from "./materials.js";
 import { Mesher } from "./mesher.js";
@@ -217,14 +217,14 @@ export class TownView {
   }
 
   /** LRT の、駅の外の軌道。まっすぐのところから道路へ曲がり、道路にうまったレールになる。 */
-  drawTram(b, { z, turn }) {
+  drawTram(b, { z, turn, over }) {
     const { width, cfg } = this.town, far = width + cfg.outer + 36;
     const bed = mat("#8d959b"), inner = mat("#a9b0b5"), rail = mat("#eef3f6"), edge = mat("#f4f6f7"), side = mat("#7b858c");
     for (const s of [-1, 1]) {
       // 曲がるところは細かく、まっすぐなところはあらく区切る。
       const stops = [0];
       while (stops.at(-1) < far - width) { const o = stops.at(-1); stops.push(o + (o < 12 ? 0.5 : 3)); }
-      const at = stops.map((o) => tramPoint(s < 0 ? -o : width + o, { width, z, turn, town: cfg }));
+      const at = stops.map((o) => tramPoint(s < 0 ? -o : width + o, { width, z, turn, over, town: cfg }));
       for (let i = 0; i + 1 < at.length; i++) {
         const [p, q] = s < 0 ? [at[i + 1], at[i]] : [at[i], at[i + 1]];
         // 進む向きの左（-1）と右（1）へ off だけずらした点
@@ -262,10 +262,7 @@ export class TownView {
   /** ふみきりの上では、車も少し上がる。 */
   roadY(z) {
     let y = 0;
-    for (const r of this.town.ground) {
-      const k = THREE.MathUtils.clamp((3 - Math.abs(r.z + 0.5 - z)) / 1.45, 0, 1);
-      y = Math.max(y, k * RAIL.top);
-    }
+    for (const r of this.town.ground) y = Math.max(y, crossingRise(r.z + 0.5 - z) * RAIL.top);
     return ROAD + y;
   }
 

@@ -93,6 +93,28 @@ export class StationMap {
   /** 端から端までつながっているが、ちがう路線の線路がまざっていて電車が来ないところ。 */
   mixedRows() { return this.fullRows().filter((r) => !r.line); }
 
+  /**
+   * もうすこしで電車が走れる線路。横向きの線路があるのに、端から端までつながっていないところ。上の階を先に、あと少しのものを先に返す。
+   * { f, z（中心の行）, line, cells（足りないマスの x）, marks（とぎれている端のマスの x）, turned（足りないマスに、たて向きの線路があるか） }
+   */
+  brokenRows() {
+    const { grid } = this, lanes = new Map(), out = [];
+    for (const pl of this.byBehavior("rail")) {
+      if (pl.rot % 2) continue;
+      const k = `${pl.floor},${pl.z}`;
+      if (!lanes.has(k)) lanes.set(k, { f: pl.floor, z: pl.z, line: pl.part, has: new Set() });
+      for (let i = 0; i < this.part(pl).size[0]; i++) lanes.get(k).has.add(pl.x + i);
+    }
+    for (const { f, z, line, has } of lanes.values()) {
+      const cells = Array.from({ length: grid.width }, (_, x) => x).filter((x) => !has.has(x));
+      if (!cells.length) continue;
+      const marks = cells.filter((x) => !cells.includes(x - 1) || !cells.includes(x + 1));
+      const turned = cells.some((x) => [0, 1, 2].some((d) => { const pl = this.floorAt(f, x, z + d); return !!pl && this.part(pl).behavior === "rail" && pl.rot % 2 === 1; }));
+      out.push({ f, z: z + this.railHalf, line, cells, marks, turned });
+    }
+    return out.sort((a, b) => b.f - a.f || a.cells.length - b.cells.length);
+  }
+
   fullRows() {
     const { grid } = this, rows = [];
     for (const f of grid.levels) {

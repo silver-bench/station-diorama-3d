@@ -8,9 +8,9 @@ test("プリセット駅が長時間とまらずに動く", () => {
     const { sim, progress, log, run } = setup({ seed, autoDay: false });
     for (let day = 0; day < 6; day++) {
       let guard = 0;
-      while (!progress.dayDone && guard++ < 60) run(5);
+      while (!progress.dayDone && guard++ < 80) run(5);
       assert.ok(progress.dayDone, "1日が終わらない");
-      assert.equal(progress.stats.alighted, 40);
+      assert.equal(progress.stats.alighted, 60);
       if (day) assert.ok(progress.stats.boarded >= 12, `seed ${seed} day ${day}: のった人が少ない (${progress.stats.boarded})`);
       assert.equal(sim.passengers.list.length, 0, "夜は、だれもいない");
       sim.openDay();

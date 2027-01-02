@@ -1,15 +1,15 @@
-import { QUEST_KINDS, createQuest, judgeQuest } from "./quests.js";
+import { QUEST_KINDS, createQuest, judgeQuest, rewardFor } from "./quests.js";
 
 /**
  * 接客イベント。1日に 2〜3 回、お客さんの頭の上に「❗」が出る（p.quest）。
  * 出る時期は時間ではなく「その日の電車がどこまで進んだか」で決めるので、路線が多くて1日が短くても回数は変わらない。
  */
 export class ServiceSystem {
-  constructor({ passengers, trains, progress, nav, book, bus, config, random = Math.random }) {
-    Object.assign(this, { passengers, trains, progress, nav, book, bus, random });
+  constructor({ passengers, trains, progress, nav, book, settings, bus, config, random = Math.random }) {
+    Object.assign(this, { passengers, trains, progress, nav, book, settings, bus, random });
     this.cfg = config.service;
     this.trainCfg = config.train;
-    this.perDay = config.day.trainsPerDay;
+    this.coins = config.quest.coins;
     this.bag = [];
     this.begin();
   }
@@ -27,7 +27,7 @@ export class ServiceSystem {
   get dayRatio() {
     const c = this.trainCfg;
     const part = (t) => (t.phase === "arriving" ? 0.3 * (t.t / c.arriveTime) : t.phase === "stopped" ? 0.3 + 0.5 * Math.min(1, t.t / c.dwell) : t.phase === "departing" ? 0.8 + 0.2 * (t.t / c.departTime) : 0);
-    return (this.progress.trains + this.trains.trains.reduce((sum, t) => sum + part(t), 0)) / this.perDay;
+    return (this.progress.trains + this.trains.trains.reduce((sum, t) => sum + part(t), 0)) / this.progress.dayTrains;
   }
 
   get waiting() { return this.passengers.list.filter((p) => p.quest); }
@@ -41,7 +41,7 @@ export class ServiceSystem {
     }
   }
 
-  /** 6種がかたよらないよう、一回りするまで同じものを出さない。 */
+  /** 9種がかたよらないよう、一回りするまで同じものを出さない。 */
   nextKind() {
     if (!this.bag.length) this.bag = [...QUEST_KINDS].sort(() => this.random() - 0.5);
     return this.bag[0];
@@ -65,9 +65,9 @@ export class ServiceSystem {
   open(p) {
     if (!p.quest) return null;
     const { kind } = p.quest;
-    const level = Math.floor((this.progress.helpedTotal[kind] ?? 0) / this.cfg.levelEvery);
-    // エレベーターは待たせている間に置けるので、この種類だけは開くたびに作る。
-    if (!p.quest.data || kind === "access") p.quest.data = createQuest(kind, this.random, level, { floor: p.cell.f, hasElevator: this.hasElevator, book: this.book });
+    const { level } = this.settings;
+    // エレベーターは待たせている間に置けるので、この種類だけは開くたびに作る。むずかしさを変えたときも、作り直す。
+    if (!p.quest.data || p.quest.data.level !== level || kind === "access") p.quest.data = createQuest(kind, this.random, level, { floor: p.cell.f, hasElevator: this.hasElevator, book: this.book });
     return p.quest.data;
   }
 
@@ -76,7 +76,7 @@ export class ServiceSystem {
     if (!p.quest?.data) return { ok: false, hint: "" };
     const quest = p.quest.data, result = judgeQuest(quest, value);
     if (!result.ok) return result;
-    const coins = this.cfg.coins[quest.kind], { smiles } = this.cfg;
+    const coins = rewardFor(this.coins[quest.kind], quest.level), { smiles } = this.cfg;
     this.passengers.endAsk(p);
     this.progress.help(quest.kind);
     const needsElevator = quest.kind === "access" && !this.hasElevator;

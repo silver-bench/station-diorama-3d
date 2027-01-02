@@ -1,6 +1,8 @@
 // 2F・3F を支える柱。見た目だけのもので、配置データには入れない。人の通り道・線路・外階段には立てない。
 
-/** 柱の一覧 { f, x, z, y0, y1 } と、3F の線路を受ける梁 { f, x, z0, z1, y }。x と z はマスの番号と同じ単位。 */
+const SPAN = 16; // 梁がまたげる、線路の中心からのマス数
+
+/** 柱の一覧 { f, x, z, y0, y1 } と、3F の線路を受ける門の形の梁 { f, x, z0, z1, y（上の面）, h（太さ）, knees（柱とのつなぎ目 { z, dir }） }。x と z はマスの番号と同じ単位。 */
 export function planSupports(map, outside) {
   const { grid } = map, posts = [], beams = [];
   const key = (x, z) => `${x},${z}`;
@@ -31,19 +33,24 @@ export function planSupports(map, outside) {
       const y0 = foot(f, x, z);
       if (y0 !== null) posts.push({ f, x, z, y0, y1: grid.floorY(f) - 0.15 });
     }
-    // 線路の下：まん中の左右で、立てられるいちばん近いところをさがし、梁でつなぐ。
-    for (const r of map.railRows().filter((o) => o.f === f)) for (let x = 5; x < grid.width - 1; x += 6) {
-      const ends = [-1, 1].map((s) => {
-        for (let d = 0; d < 6; d++) {
-          const z = s < 0 ? r.z - d : r.z + 1 + d, y0 = z > 0 && z < grid.depth ? foot(f, x, z) : null;
-          if (y0 !== null) return { z, y0 };
+    // 線路の下：まん中の左右で、立てられるいちばん近いところをさがし、梁でつなぐ。1F に線路が何本もならんでいたら、全部をまたぐ。
+    // とちゅうまで敷いた線路も、敷いたところは支える。
+    const rows = [...map.railRows(), ...map.brokenRows()].filter((o) => o.f === f);
+    for (const r of rows) for (let mid = 5; mid < grid.width - 1; mid += 6) {
+      if (r.cells?.includes(mid)) continue;
+      const at = (x) => ({ x, ends: [-1, 1].map((dir) => {
+        for (let d = 0; d < SPAN; d++) {
+          const z = dir < 0 ? r.z - d : r.z + 1 + d, y0 = z > 0 && z < grid.depth ? foot(f, x, z) : null;
+          if (y0 !== null) return { z, y0, dir: -dir };
         }
         return null;
-      }).filter(Boolean);
+      }).filter(Boolean) });
+      // 両がわに立てられる場所を、少し横にずらしてでもさがす。なければ、片がわだけで支える。
+      const spots = [0, 1, -1, 2, -2].map((k) => mid + k).filter((x) => x > 0 && x < grid.width).map(at), { x, ends } = spots.find((s) => s.ends.length === 2) ?? spots.find((s) => s.ends.length) ?? spots[0];
       if (!ends.length) continue;
-      const y = grid.floorY(f) - 1.25;
+      const y = grid.floorY(f) - 1.25, z0 = Math.min(r.z - 0.8, ...ends.map((e) => e.z)), z1 = Math.max(r.z + 1.8, ...ends.map((e) => e.z));
       for (const e of ends) posts.push({ f, x, z: e.z, y0: e.y0, y1: y });
-      beams.push({ f, x, z0: Math.min(r.z - 0.8, ...ends.map((e) => e.z)), z1: Math.max(r.z + 1.8, ...ends.map((e) => e.z)), y });
+      beams.push({ f, x, z0, z1, y, h: Math.min(0.7, 0.3 + (z1 - z0) * 0.035), knees: ends.map(({ z, dir }) => ({ z, dir })) });
     }
   }
   return { posts, beams };

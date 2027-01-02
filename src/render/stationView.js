@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { DIRS, footprint, footprintCells, frontCells, placementCenter, rotToRadians } from "../core/world/grid.js";
 import { tramPoint } from "../core/world/linePath.js";
+import { planYard } from "../core/world/yard.js";
 import { planSupports } from "../core/world/supports.js";
 import { pickBubbles } from "./bubblePick.js";
 import { BADGE_SIZE, createBadge, createCoinText } from "./bubbles.js";
@@ -109,7 +110,7 @@ export class StationView {
     this.addStructure(this.addLights());
     this.cabins = buildOutside(this.sim.outside, { ground: this.levels.get(0), deck: this.levels.get(1), tall: this.stairs.get(0) });
     for (const c of this.cabins) c.y = 0;
-    this.world.setArea(this.sim.progress.nextArea, this.sim.outside.rows, this.sim.outside, this.sim.town.hasRoad);
+    this.world.setArea(this.sim.progress.nextArea, this.sim.outside.rows, this.sim.outside, this.sim.town.hasRoad, planYard(this.map, this.sim.outside, this.sim.town.plaza));
     this.town.refresh();
     this.applyView();
   }
@@ -160,11 +161,16 @@ export class StationView {
       else this.drawViaduct(b, f);
       const post = mat(f > 1 ? "#c9ced2" : "#d8d2c4"), w = f > 1 ? 0.42 : 0.3;
       for (const p of supports.posts) if (p.f === f) b.at(p.x - grid.originX, p.y0, p.z - grid.originZ).box(post, w, p.y1 - p.y0, w);
-      for (const g of supports.beams) if (g.f === f) b.at(g.x - grid.originX, g.y - 0.3, (g.z0 + g.z1) / 2 - grid.originZ).box(post, 0.5, 0.32, g.z1 - g.z0, 0, 0, 0, true);
+      for (const g of supports.beams) if (g.f === f) {
+        b.at(g.x - grid.originX, g.y + 0.02 - g.h, (g.z0 + g.z1) / 2 - grid.originZ).box(post, 0.5, g.h, g.z1 - g.z0, 0, 0, 0, true);
+        // 柱のねもとを太くして、線路をまたぐ門の形に見せる
+        for (const k of g.knees) b.at(g.x - grid.originX, g.y + 0.02 - g.h, k.z - grid.originZ).box(post, 0.46, 0.3, 1.5, 0, -0.3, k.dir * 0.62, true).box(post, 0.44, 0.34, 0.8, 0, -0.62, k.dir * 0.34, true);
+      }
       for (const l of lamps.get(f)) {
         b.at(l.x, y, l.z, rotToRadians(l.rot)).cyl(mat(COLORS.steelDark), 0.045, 2.9, 0, 0, 0, 8).box(mat(COLORS.steelDark), 0.1, 0.07, 0.75, 0, 2.86, 0.3, true);
         b.box(mat("#fff0c4", { glow: -1 }), 0.2, 0.09, 0.62, 0, 2.77, 0.34, true);
       }
+      for (const g of map.brokenRows()) if (g.f === f) for (const x of g.marks) this.drawGapMark(b, grid.worldX(x), y, grid.worldZ(g.z));
       for (const t of sim.trains.trains) {
         if (t.f !== f || sim.town.trams.some((o) => f === 0 && o.z === t.z)) continue; // LRT の外の軌道は townView.js
         for (const x of [-grid.originX - EXTEND / 2, grid.width - grid.originX + EXTEND / 2]) TRACKS[t.line]?.(b.at(x, y - 1, grid.worldZ(t.z)), EXTEND, false);
@@ -176,6 +182,14 @@ export class StationView {
       m.castShadow = f > 0;
       this.levels.get(f).add(m);
     }
+  }
+
+  /** 線路がとぎれている端のマスの目印。黄色い枠と、下を指す矢印。駅の形に入れるので、描画の回数は増えない。 */
+  drawGapMark(b, x, y, z) {
+    const yellow = mat("#ffd400", { glow: 0.75 }), dark = mat("#26282b"), d = this.map.railHalf * 2 + 1;
+    b.at(x, y + 0.03, z);
+    for (const s of [-1, 1]) b.box(yellow, 0.1, 0.07, d, s * 0.43).box(yellow, 0.94, 0.07, 0.1, 0, 0, s * (d / 2 - 0.06));
+    b.cyl(yellow, 0.02, 0.62, 0, 0.75, 0, 4, 0.52).box(yellow, 0.34, 0.66, 0.34, 0, 1.37, 0, true).box(dark, 0.36, 0.1, 0.36, 0, 1.68, 0, true);
   }
 
   /** 1F の床の下の土台。となり合うマスは、横につないで 1 つの箱にする。 */
@@ -506,7 +520,7 @@ export class StationView {
   trainPoint(t, off) {
     const { grid } = this, y = grid.floorY(t.f), tram = this.sim.town.trams.find((o) => t.f === 0 && o.z === t.z);
     if (!tram) return { x: t.x + off, y, z: grid.worldZ(t.z), yaw: 0 };
-    const p = tramPoint(t.x + off + grid.originX, { width: grid.width, z: t.z, turn: tram.turn, town: this.config.town });
+    const p = tramPoint(t.x + off + grid.originX, { ...tram, width: grid.width, town: this.config.town });
     return { x: p.x - grid.originX, y: y + p.y, z: p.z - grid.originZ, yaw: Math.atan2(-p.dz, p.dx) };
   }
 
@@ -652,8 +666,10 @@ export class PlacementPreview {
   }
 
   /** 枠の高さ。線路だけは下がった位置に出す。 */
-  plateY(part, level) { return this.map.grid.floorY(level) + (part.behavior === "rail" ? part.yOffset + 0.3 : 0.04); }
+  plateY(part, level) { return this.map.grid.floorY(level) + (part.behavior === "rail" ? part.yOffset + 0.3 : 0.04) + this.railLift(part, level); }
 
+  /** 1F の線路は地面より低いので、置く前は、広場の舗装にかくれない高さまで上げて見せる。 */
+  railLift(part, level) { return part.behavior === "rail" && level === 0 ? 1 : 0; }
 
   setPlates(cells, y) {
     const { grid } = this.map;
@@ -690,7 +706,7 @@ export class PlacementPreview {
     }
     pieces.forEach((p, i) => {
       const at = placementCenter(grid, p.part, p.at);
-      this.models.children[i].position.set(at.x, at.y, at.z);
+      this.models.children[i].position.set(at.x, at.y + this.railLift(part, pl.floor), at.z);
       this.models.children[i].rotation.y = rotToRadians(pl.rot);
     });
     this.models.visible = true;

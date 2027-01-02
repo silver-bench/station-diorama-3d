@@ -31,7 +31,7 @@ i { font-style: normal; }
 #bar span { display: block; height: 100%; width: 0; background: var(--orange); border-radius: 9px; transition: width .4s; }
 #next small { color: var(--sub); font-size: 13px; }
 #dayLine { display: flex; justify-content: space-between; font-size: 16px; }
-#trainDots { letter-spacing: 2px; }
+#day { white-space: nowrap; } #trainDots { font-size: 11px; white-space: nowrap; }
 #trainDots .off { opacity: .22; filter: grayscale(1); }
 
 #master { display: flex; gap: 8px; align-items: flex-start; text-align: left; background: none; padding: 0; }
@@ -169,6 +169,7 @@ body.night, html:has(body.night) { background: #25386b; }
 #card .tray > small { color: #e6fff2; align-self: center; }
 .yen { width: 66px; height: 66px; padding: 0; border-radius: 50%; display: grid; place-content: center; line-height: 1; border: 4px solid; box-shadow: 0 3px 0 rgba(36, 50, 60, .3); }
 .yen b { font-size: 21px; } #card .yen small { margin-top: 2px; font-size: 11px; color: inherit; }
+.yen.c500 { background: #f1d98a; border-color: #b8912f; color: #4a3605; }
 .yen.c100 { background: #e9eef2; border-color: #a9b6c0; color: #33444f; }
 .yen.c50 { width: 60px; height: 60px; background: #dbe4ea; border-color: #8697a3; color: #33444f; border-style: double; border-width: 7px; }
 .yen.c10 { background: #d9945a; border-color: #a5622d; color: #3f1f07; }
@@ -178,6 +179,22 @@ body.night, html:has(body.night) { background: #25386b; }
 #trayTotal { font-size: 25px; font-variant-numeric: tabular-nums; }
 #giveCoins { min-height: 56px; padding: 0 28px; border-radius: 28px; background: var(--orange); color: #3a1d00; font-size: 20px; }
 #giveCoins:disabled { opacity: .45; }
+/* しいれ・かぞくの きっぷ・しゃりょうの絵 */
+.goods { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 0 0 14px; }
+.goods .box { display: grid; grid-template-columns: repeat(5, 30px); gap: 3px; padding: 6px; border-radius: 12px; background: #f3e3c8; border: 3px solid #c99f62; }
+.goods .box:not(.ten) { display: flex; }
+.goods span { display: grid; place-items: center; width: 30px; height: 30px; font-size: 21px; line-height: 1; border-radius: 7px; } .goods .empty { border: 2px dashed #b98d4f; background: #fffaf0; }
+.family { display: grid; gap: 6px; margin: 0 0 14px; } .family div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 14px; border-radius: 12px; background: #eef5f8; text-align: left; }
+.family span { min-width: 3.3em; font-size: 24px; line-height: 1.2; } .family b { font-size: 17px; white-space: nowrap; }
+.cars { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; margin: 0 0 14px; } .cars div { flex: 0 1 auto; min-width: 76px; max-width: 124px; padding: 3px 8px 8px; border-radius: 12px 12px 5px 5px; background: #dff0e6; border: 3px solid var(--green); border-bottom-width: 7px; }
+.cars small { display: block; } .cars span { font-size: 18px; line-height: 1.2; word-break: break-all; }
+#card h2 .lv { display: inline-block; padding: 1px 9px; border-radius: 10px; background: var(--green-soft); color: var(--green); font-size: 15px; vertical-align: middle; white-space: nowrap; }
+/* むずかしさ */
+.levels { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 12px; }
+.levels button { min-width: 0; min-height: 62px; padding: 2px; border-radius: 16px; border: 4px solid transparent; line-height: 1.1; background: #e8f6e4; } .levels b { display: block; font-size: 24px; } #card .levels small { font-size: 12px; }
+.levels .t2 { background: #eef6d8; } .levels .t3 { background: #fdf3cf; } .levels .t4 { background: #fde6d2; } .levels .t5 { background: #fbdcdc; }
+.levels button[aria-pressed="true"] { border-color: var(--green); box-shadow: 0 0 0 3px #fff inset; }
+.levelInfo { margin-bottom: 16px; padding: 10px 14px; border-radius: 14px; background: #eef5f8; text-align: left; } .levelInfo > b { font-size: 18px; } #card .levelInfo p { margin: 4px 0 0; font-size: 15px; line-height: 1.5; } #card .levelInfo .levelCoins { font-size: 17px; font-weight: 700; color: #b35c00; } .levelCoins span { display: inline-block; margin-right: 10px; white-space: nowrap; }
 #card .reward { margin: 4px 0 18px; font-size: 27px; color: #b35c00; }
 
 /* パーツの しゅるい */
@@ -216,6 +233,7 @@ body.night, html:has(body.night) { background: #25386b; }
 #card .trainNote { line-height: 1.45; margin: 0 0 10px; font-size: 16px; color: var(--sub); }
 .trainList { display: grid; gap: 12px; margin-bottom: 14px; text-align: left; } .trainList h3 { margin: 0 0 6px; font-size: 16px; color: var(--green); }
 .trainList section > div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .trainList section.locked h3 { color: var(--sub); }
+.trainList h4 { margin: 8px 0 6px; font-size: 14px; } .trainList section > .turns { grid-template-columns: repeat(4, 1fr); } .turns i { display: block; font-style: normal; font-size: 24px; line-height: 1.3; text-align: center; }
 .trainList button { min-width: 0; padding: 4px 4px 7px; border-radius: 14px; border: 3px solid transparent; background: #eef5f8; } .trainList img { display: block; width: 100%; } .trainList button b { display: block; font-size: 14px; line-height: 1.3; text-align: center; }
 .trainList button[aria-pressed="true"] { border-color: var(--green); background: var(--green-soft); } .trainList button:disabled { opacity: .45; }
 .unlocks { margin: 0 0 8px; padding: 10px 14px; border-radius: 14px; background: #fff3c9; list-style: none; text-align: left; font-size: 16px; line-height: 1.7; }
@@ -253,7 +271,7 @@ body.night, html:has(body.night) { background: #25386b; }
 #debugHud { position: fixed; z-index: 4; left: max(8px, env(safe-area-inset-left)); top: 46%; padding: 6px 8px; border-radius: 8px; background: rgba(0, 0, 0, .72); color: #7dff9b; font: 11px/1.35 monospace; pointer-events: none; }
 @media (min-width: 481px) and (min-height: 481px) {
   /* 師匠の吹き出しと、パーツバーの しゅるいボタンの あいだに、横長に出す */
-  #debugHud { top: calc(294px + var(--news)); display: grid; grid-template-columns: repeat(4, max-content); gap: 0 6px; align-content: start; }
+  #debugHud { top: calc(326px + var(--news)); display: grid; grid-template-columns: repeat(4, max-content); gap: 0 6px; align-content: start; }
   #debugHud pre { grid-row: 1 / 3; }
 }
 #debugHud pre { margin: 0 0 5px; font: inherit; }
@@ -288,10 +306,10 @@ body.night, html:has(body.night) { background: #25386b; }
   #left { width: auto; max-width: calc(100vw - 16px); gap: 0; justify-items: start; }
   #status { width: min(206px, calc(100vw - 192px)); min-height: 50px; padding: 5px 8px 6px; border-radius: 14px; gap: 3px; grid-template-columns: 1fr auto; align-items: center; }
   #rank { grid-column: 1 / 3; padding: 1px 6px; border-radius: 7px; font-size: 11px; white-space: nowrap; }
-  .numbers { justify-content: flex-start; gap: 8px; } .num { font-size: 14px; gap: 1px; }
+  .numbers { justify-content: flex-start; gap: 6px; } .num { font-size: 14px; gap: 1px; }
   #next { grid-column: 1 / 3; grid-row: 3; } #bar { height: 4px; }
   #next small, #day { display: none; }
-  #dayLine { font-size: 9px; } #trainDots { letter-spacing: 0; white-space: nowrap; }
+  #dayLine { font-size: 9px; } #trainDots { letter-spacing: 0; white-space: nowrap; } #trainDots span { display: none; } #trainDots::before { content: attr(data-text); font-size: 11px; font-weight: 700; letter-spacing: -.02em; }
   /* 右上のボタンの行の下に、師匠を小さく出す */
   #master { margin-top: 56px; align-items: center; gap: 6px; }
   .face { width: 32px; height: 32px; font-size: 21px; line-height: 32px; } .face i { left: 8px; top: -9px; font-size: 14px; }
@@ -332,6 +350,10 @@ body.night, html:has(body.night) { background: #25386b; }
   .options { gap: 8px; margin-bottom: 12px; } .options button { flex-basis: 104px; font-size: 18px; min-height: 56px; padding: 4px 6px; }
   .options.signs button { min-height: 84px; font-size: 40px; flex-basis: 80px; } .options.items button { flex-basis: 76px; padding: 5px; }
   .crowd span { font-size: 16px; }
+  .supply { gap: 8px; } .supply .yen { width: 60px; height: 60px; }
+  .goods .box { grid-template-columns: repeat(5, 25px); padding: 4px; } .goods span { width: 25px; height: 25px; font-size: 18px; } .goods { gap: 5px; margin-bottom: 10px; }
+  .cars div { min-width: 62px; max-width: 96px; padding: 2px 5px 5px; } .cars span { font-size: 15px; } .family b { font-size: 15px; } .family { margin-bottom: 10px; }
+  .levels { gap: 5px; } .levels button { min-height: 54px; } .trainList section > .turns { grid-template-columns: repeat(2, 1fr); } .turns button { padding: 2px 4px 6px; }
   .report { padding: 9px 10px; border-radius: 14px; } .report h3 { font-size: 15px; } .report h4 { margin-top: 9px; }
   .report .stats span { padding: 4px 7px; font-size: 12px; } .report .stats b { font-size: 15px; }
   .report li span { font-size: 13px; } .report strong { font-size: 17px; }

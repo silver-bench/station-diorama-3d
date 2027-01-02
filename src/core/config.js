@@ -25,7 +25,11 @@ export const CONFIG = {
     { min: 200, name: "うつのみや エリアちょう", area: { width: 40, depth: 28 } },
   ],
 
-  day: { trainsPerDay: 4 },
+  /**
+   * 1日の電車の本数：はじめの路線で base 本、路線系統が1つ増えるごとに +perLine 本、max 本まで。
+   * seconds は営業時間の目安。本数で割った間かくで、順番に電車を出す。legacy は、本数の記録がない古いセーブの1日の本数。
+   */
+  day: { base: 6, perLine: 2, max: 12, seconds: 240, legacy: 4 },
 
   /**
    * 駅と街のつなぎ目（CONTEXT.md の「外界接続ソケット規格」）。単位は m＝マス。
@@ -43,17 +47,21 @@ export const CONFIG = {
   /** お店に立ち寄る範囲（正面から歩いて何マスか）。近くを通った人が、カタログの lure の割合で買う。 */
   shop: { radius: 3 },
 
-  /** 接客イベント。waitFor 秒たつと、お客さんはあきらめずに、そのまま歩き出す。同じ種類を levelEvery 回たすけると、問題が1段むずかしくなる。 */
+  /** むずかしさ（Lv.1〜levels）。1問のコインは、Lv.1 の額から Lv.10 の額まで、5コイン単位で少しずつ増える。 */
+  quest: {
+    levels: 10,
+    coins: { clock: [25, 80], change: [25, 80], kanji: [20, 70], count: [25, 80], lost: [20, 70], access: [20, 70], stock: [25, 80], family: [25, 80], seats: [25, 80] },
+  },
+
+  /** 接客イベント。waitFor 秒たつと、お客さんはあきらめずに、そのまま歩き出す。 */
   service: {
     perDay: [2, 3],
     waitFor: 75,
-    levelEvery: 2,
     smiles: 2,
-    coins: { clock: 25, change: 30, kanji: 20, count: 25, lost: 20, access: 30 },
   },
 
-  /** おしごとラッシュ。電車がついたときに 1日 perDay 回、showFor 秒だけボタンが出る。 */
-  rush: { perDay: [2, 3], showFor: 30, kinds: ["clock", "change", "kanji"], coins: 60, smiles: 5 },
+  /** おしごとラッシュ。電車がついたときに 1日 perDay 回、showFor 秒だけボタンが出る。slots の中から1つずつ選んだ3問で、coins は Lv.1 と Lv.10 のクリアボーナス。 */
+  rush: { perDay: [2, 3], showFor: 30, slots: [["clock", "seats"], ["change", "family", "stock"], ["kanji"]], coins: [60, 180], smiles: 5 },
 
   /** かんじ図鑑。every 字あつめるごとに coins がもらえる。 */
   kanji: { every: 10, coins: 100 },
@@ -77,7 +85,7 @@ export const CONFIG = {
     doorOffsets: [-2, 2],
     perCar: 5,
     firstWait: 10, // 街から歩いてくる人が、1本目にも間に合うように
-    interval: 15,
+    interval: 15, // 同じ線路に、次の電車が来るまで
     arriveTime: 6,
     departTime: 6,
     doorTime: 0.9,

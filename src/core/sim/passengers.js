@@ -234,8 +234,10 @@ export class PassengerSystem {
   goPlatform(p) {
     const slots = this.trains.waitSlots();
     const taken = new Set(this.list.filter((q) => q !== p && q.goal?.slot).map((q) => cellKey(q.goal.slot)));
-    let free = slots.filter((s) => !taken.has(cellKey(s)));
-    if (!free.length) free = slots;
+    // きょう、もう電車の来ないホームには行かない。
+    const coming = this.trains.comingToday(), open = slots.filter((s) => !taken.has(cellKey(s)));
+    let free = open.filter((s) => coming.has(s.train));
+    if (!free.length) free = open.length ? open : slots;
     // すいている車両を優先する。
     const load = (s) => this.list.filter((q) => q !== p && q.goal?.slot?.train === s.train && q.goal.slot.door.car === s.door.car).length;
     const loads = new Map();

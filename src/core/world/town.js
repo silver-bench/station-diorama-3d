@@ -37,12 +37,13 @@ const STAGES = [
 const CARS = [[], ["bus", "taxi", "car"], ["bus", "taxi", "car", "car", "taxi"], ["bus", "taxi", "car", "bus", "car", "taxi", "car"], ["bus", "taxi", "car", "bus", "car", "taxi", "car", "bus", "car", "car"]];
 
 /**
- * stage：育ち具合（階級の番号）/ hasRoad：外周の道路があるか / roads：道路の四角 / trams：LRT の曲がり方 { z, turn }
+ * stage：育ち具合（階級の番号）/ hasRoad：外周の道路があるか / roads：道路の四角 / trams：LRT の曲がり方 { z, turn, over（道路の上で横切る線路の中心の z） }
  * corridors：線路・高架・併用軌道が通るので、建物を建てない四角 / lots：建物 { kind, x, z, w, d, rot, floors, tone } / trees / lamps / legs：高架の柱
  */
 export class Town {
-  constructor(map, outside, progress, config) {
-    Object.assign(this, { map, outside, progress });
+  /** turnMode は、プレイヤーがえらんだ LRT の曲がる向き（linePath.js の LRT_TURNS）。 */
+  constructor(map, outside, progress, config, turnMode = "auto") {
+    Object.assign(this, { map, outside, progress, turnMode });
     this.grid = map.grid;
     this.cfg = config.town;
     this.ranks = config.ranks;
@@ -52,12 +53,15 @@ export class Town {
   /** 変わったときだけ作り直す。変わったら true。 */
   refresh() {
     const { width, depth } = this.grid, rows = this.map.railRows();
-    const key = JSON.stringify([width, depth, this.progress.rank, rows]);
+    const key = JSON.stringify([width, depth, this.progress.rank, rows, this.turnMode]);
     if (key === this.key) return false;
     Object.assign(this, { key, width, depth, rows, stage: this.progress.rank });
     this.ground = rows.filter((r) => r.f === 0 && !this.isTram(r));
     this.high = rows.filter((r) => r.f > 0);
-    this.trams = rows.filter((r) => r.f === 0 && this.isTram(r)).map((r) => ({ z: r.z, turn: tramTurn(rows, r.z) }));
+    this.trams = rows.filter((r) => r.f === 0 && this.isTram(r)).map((r) => {
+      const turn = tramTurn(rows, r.z, this.turnMode);
+      return { z: r.z, turn, over: this.ground.filter((o) => turn && (o.z - r.z) * turn > 0).map((o) => o.z + 0.5) };
+    });
     this.hasRoad = this.stage >= 1 || this.trams.length > 0;
     this.roads = this.hasRoad ? this.ring(...this.cfg.road) : [];
     this.avenues = this.trams.flatMap((t) => this.avenuesOf(t));
@@ -70,6 +74,12 @@ export class Town {
   }
 
   isTram(r) { return this.map.catalog.get(r.line)?.track === "tram"; }
+
+  /** 2本の電車の通り道が、駅の外でかさなるか。LRT が、曲がる先にあるほかの線路を横切るとき。 */
+  crosses(a, b) {
+    const over = (t, o) => { const turn = this.trams.find((r) => r.z === t.z)?.turn; return !!turn && (o.z - t.z) * turn > 0; };
+    return a.f === 0 && b.f === 0 && (over(a, b) || over(b, a));
+  }
 
   /** 駅のふちからの距離。中なら 0 より小さい。 */
   distance(x, z) { return Math.max(-x, x - this.width, -z, z - this.depth); }
@@ -120,7 +130,7 @@ export class Town {
     for (let out = this.cfg.outer + 1; out <= this.cfg.outer + this.cfg.reach; out += 8) {
       for (const x of [-out, this.width + out]) {
         for (const s of [-1, 1]) {
-          const off = [1.1, 2.1, 3.1, 4.1, 5.1, 6.1, 7.1].find((o) => free(x, c + s * o));
+          const off = Array.from({ length: 18 }, (_, i) => 1.1 + i).find((o) => free(x, c + s * o));
           if (off) legs.push({ f, x, z: c + s * off, center: c });
         }
       }

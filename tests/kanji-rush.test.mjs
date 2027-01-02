@@ -76,7 +76,7 @@ test("ラッシュ：電車がついたときに 1日 2〜3回。放っておけ
   }
 });
 
-test("ラッシュ：時計→おつり→漢字の3問。3問できたときだけ +60コイン・笑顔+5", () => {
+test("ラッシュ：時計か人数→お金か仕入れ→漢字の3問。3問できたときだけ +60コイン・笑顔+5", () => {
   const s = setup();
   untilOffer(s);
   const { rush } = s.sim, { progress } = s, before = [progress.coins, progress.smiles];
@@ -92,7 +92,7 @@ test("ラッシュ：時計→おつり→漢字の3問。3問できたときだ
     assert.deepEqual([r.ok, r.done], [true, no === 3]);
     if (no === 3) assert.deepEqual([r.coins, r.smiles, r.char], [60, 5, q.quest.char]);
   }
-  assert.deepEqual(kinds, ["clock", "change", "kanji"]);
+  CONFIG.rush.slots.forEach((slot, i) => assert.ok(slot.includes(kinds[i]), kinds.join()));
   assert.deepEqual([progress.coins - before[0], progress.smiles - before[1]], [60, 5]);
   assert.equal(rush.open(), null);
   assert.equal(rush.answer(0).ok, false, "二重に もらえない");

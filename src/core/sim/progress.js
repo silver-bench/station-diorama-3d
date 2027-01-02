@@ -18,7 +18,9 @@ export class Progress {
     this.rank = 0;
     this.day = 1;
     this.trains = 0;
-    this.helpedTotal = emptyHelped(); // これまでに たすけた回数（問題のむずかしさに使う）
+    this.dayTrains = this.config.day.base; // きょうの電車の本数。路線系統が増えると増える（setLines）
+    this.served = []; // 電車を出した順の記録（TrainSystem が使う）
+    this.helpedTotal = emptyHelped(); // これまでに たすけた回数
     this.goal = null; // 次の目標。"elevator" か null
     this.clearDay();
     this.testMode = false;
@@ -39,6 +41,10 @@ export class Progress {
     this.smiles = num(d.smiles, 0);
     this.day = Math.max(1, num(d.day, 1));
     this.trains = num(d.trains, 0);
+    // 本数の記録がない古いセーブ（1日4本）では、4本出ていれば夜のまま。営業の途中なら、いまの本数に合わせる。
+    const { base, max, legacy } = this.config.day, total = num(d.dayTrains, 0);
+    this.dayTrains = total ? Math.max(1, Math.min(max, total)) : this.trains >= legacy ? Math.min(max, this.trains) : base;
+    this.served = (Array.isArray(d.served) ? d.served : []).filter((k) => typeof k === "string" && k.length < 60).slice(-60);
     this.clearDay();
     for (const k of Object.keys(this.stats)) this.stats[k] = num(d.stats?.[k], 0);
     for (const k of QUEST_KINDS) {
@@ -58,10 +64,10 @@ export class Progress {
   }
 
   serialize() {
-    const { smiles, day, trains, stats, helped, helpedTotal, closing, goal, rushes } = this;
+    const { smiles, day, trains, dayTrains, served, stats, helped, helpedTotal, closing, goal, rushes } = this;
     // 検証モードの 99999 は保存せず、本当の持ち数を残す。
     const coins = this.testMode ? this.realCoins : this.coins;
-    return { coins, smiles, day, trains, stats, rank: this.rankName, sales: [...this.sales], helped, helpedTotal, closing, goal, rushes };
+    return { coins, smiles, day, trains, dayTrains, served, stats, rank: this.rankName, sales: [...this.sales], helped, helpedTotal, closing, goal, rushes };
   }
 
   /** 階級の番号 unlock で解禁されるものを、もう使えるか。検証モードなら全部使える。 */
@@ -135,14 +141,27 @@ export class Progress {
   }
 
   /** 1日の営業が終わった（終電のあと、次の日まで）。夜間工事モードになる。 */
-  get dayDone() { return this.trains >= this.config.day.trainsPerDay; }
+  get dayDone() { return this.trains >= this.dayTrains; }
+
+  /**
+   * 開通している路線系統の数から、きょうの本数を決める。営業の途中では増やすだけで、減らさない（線路を1つ消しただけで、急に終電にならないように）。
+   * 夜は変えない（夜の工事で線路をつないでも、夜のまま）。
+   */
+  setLines(n) {
+    if (this.dayDone) return;
+    const { base, perLine, max } = this.config.day, total = Math.min(max, base + perLine * Math.max(0, n - 1));
+    if (total <= this.dayTrains) return;
+    this.dayTrains = total;
+    this.bus.emit("progress");
+  }
 
   /** ?debug=1 の「よるにする」。 */
-  skipToNight() { this.trains = this.config.day.trainsPerDay; }
+  skipToNight() { this.trains = this.dayTrains; }
 
   nextDay() {
     this.day++;
     this.trains = 0;
+    this.dayTrains = this.config.day.base;
     this.clearDay();
     this.bus.emit("progress");
   }

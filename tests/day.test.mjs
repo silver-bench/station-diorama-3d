@@ -10,24 +10,24 @@ const at = (day, h = 10, m = 0) => new Date(2027, 0, day, h, m);
 /** 終電まで進める。 */
 const untilNight = (g) => { for (let i = 0; i < 400 && !g.log.dayEnd; i++) g.run(1); assert.equal(g.log.dayEnd, 1, "終電にならない"); };
 
-test("電車 4本で営業が終わり、夜は電車もお客さんも来ない。収入もゼロ", () => {
+test("1路線なら 6本で営業が終わり、夜は電車もお客さんも来ない。収入もゼロ", () => {
   const g = setup({ autoDay: false });
   let arrived = 0;
   g.bus.on("train:arriving", () => arrived++);
   untilNight(g);
-  assert.equal(CONFIG.day.trainsPerDay, 4);
-  assert.equal(arrived, 4);
+  assert.equal(g.progress.dayTrains, 6);
+  assert.equal(arrived, 6);
   assert.equal(g.progress.dayDone, true);
   const { coins } = g.progress;
   g.run(200);
   g.progress.earn(50);
-  assert.equal(arrived, 4);
+  assert.equal(arrived, 6);
   assert.equal(g.log.dayEnd, 1, "終電の知らせは 1回だけ");
   assert.equal(g.sim.passengers.list.length, 0);
   assert.equal(g.progress.coins, coins);
 });
 
-test("路線がいくつあっても、1日の電車は合わせて 4本", () => {
+test("同じ路線の線路がいくつあっても、1日の電車は合わせて 6本", () => {
   const g = setup({ autoDay: false });
   g.progress.load({ smiles: 50 }); // 32×24
   g.sim.syncArea();
@@ -38,7 +38,7 @@ test("路線がいくつあっても、1日の電車は合わせて 4本", () =>
   g.bus.on("train:arriving", () => arrived++);
   g.bus.on("train:departed", () => departed++);
   untilNight(g);
-  assert.deepEqual([arrived, departed], [4, 4]);
+  assert.deepEqual([arrived, departed], [6, 6]);
 });
 
 test("夜間工事：手持ちコインの分だけ置けて、消すことも、もどすこともできる", () => {

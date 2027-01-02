@@ -3,6 +3,7 @@ import { el } from "./dom.js";
 import { kanjiBook, kanjiStamp } from "./kanjiCard.js";
 import { questBody } from "./questCard.js";
 import { reportBody } from "./reportCard.js";
+import { levelPicker } from "./levelCard.js";
 import { trainPicker } from "./trainCard.js";
 
 const $ = (id) => document.getElementById(id);
@@ -174,7 +175,8 @@ export class UI {
     $("bar").firstElementChild.style.width = `${next ? ((p.smiles - from) / (next.min - from)) * 100 : 100}%`;
     $("nextText").textContent = next ? `あと ${next.min - p.smiles}えがおで しょうしん！` : "さいこうの えきちょう！";
     $("day").textContent = `${p.day}にちめ${p.dayDone ? " 🌙" : ""}`;
-    $("trainDots").replaceChildren(...Array.from({ length: this.config.day.trainsPerDay }, (_, i) => el("span", { textContent: "🚃", className: i < p.trains ? "" : "off" })));
+    $("trainDots").dataset.text = `🚃${p.trains}/${p.dayTrains}`; // せまい画面では、数字だけを出す
+    $("trainDots").replaceChildren(...Array.from({ length: p.dayTrains }, (_, i) => el("span", { textContent: "🚃", className: i < p.trains ? "" : "off" })));
     for (const { b, cost } of this.parts.values()) b.classList.toggle("poor", cost > p.coins);
   }
 
@@ -336,6 +338,8 @@ export class UI {
 
   trains(lines, icons, choose) { return this.modal(trainPicker(lines, icons, choose), [{ label: "とじる", value: null, style: "plain" }]); }
 
+  level(current, levels, reward, choose) { return this.modal(levelPicker(current, levels, reward, choose), [{ label: "とじる", value: null, style: "plain" }]); }
+
   confirmReset() {
     return this.modal(
       [el("h2", { textContent: "さいしょから はじめる？" }), this.talk("いまの えきと コインと えがおが、ぜんぶ さいしょに もどるよ。（かんじずかんは のこるよ）いいかな？")],
@@ -345,13 +349,14 @@ export class UI {
 
   // ---- メニューとデータひきつぎ ----
 
-  menu(muted) {
+  menu(muted, level) {
     // 音は、ボタンの処理の中ですぐ切りかえる（iPad Safari では、あとからでは鳴らせない）。メニューは開いたまま。
     const mute = el("button", { type: "button", id: "muteBtn", className: "pill", onclick: () => this.on.mute() });
     const done = this.modal(
       [el("h2", { textContent: "⚙️ メニュー" }), mute],
       [
         { label: "📖 かんじずかん", value: "kanji", style: "wide" },
+        { label: `🎓 むずかしさ（Lv.${level}）`, value: "level", style: "wide" },
         { label: "🚃 でんしゃを かえる", value: "trains", style: "wide" },
         { label: "🎥 カメラを なおす", value: "home", style: "wide" },
         { label: "📋 データひきつぎ", value: "transfer", style: "wide" },

@@ -1,5 +1,6 @@
 import { Fleet } from "../fleet.js";
 import { KanjiBook } from "../kanji.js";
+import { Settings } from "../settings.js";
 import { NavGraph } from "../world/navGraph.js";
 import { frontCells } from "../world/grid.js";
 import { Outside } from "../world/outside.js";
@@ -14,31 +15,51 @@ import { TrainSystem } from "./trains.js";
 
 const MAX_STEP = 0.05;
 
-/** 駅の運営シミュレーション全体。描画にも DOM にも依存しない。fleet（車両）と book（かんじ図鑑）は省略できる。 */
+/** 駅の運営シミュレーション全体。描画にも DOM にも依存しない。fleet（車両）・book（かんじ図鑑）・settings（むずかしさと LRT の曲がる向き）は省略できる。 */
 export class Simulation {
-  constructor({ map, progress, bus, config, random, fleet = new Fleet(null, map.catalog.rails.map((p) => p.id), config.train), book = new KanjiBook(null, config) }) {
+  constructor({ map, progress, bus, config, random, fleet = new Fleet(null, map.catalog.rails.map((p) => p.id), config.train), book = new KanjiBook(null, config), settings = new Settings(config) }) {
     this.map = map;
     this.progress = progress;
     this.bus = bus;
     this.config = config;
     this.fleet = fleet;
     this.book = book;
+    this.settings = settings;
     // 3F は昇進で開く。検証モードなどで先に作った駅では、作ったところまで使える。
     map.openTop = () => Math.max(map.usedTop, ...config.floors.filter((f) => progress.canUse(f.unlock)).map((f) => f.level));
     this.nav = new NavGraph(map);
     this.outside = new Outside(map, config);
-    this.town = new Town(map, this.outside, progress, config);
+    this.town = new Town(map, this.outside, progress, config, settings.lrtTurn);
     this.trains = new TrainSystem(map, config, bus, fleet);
+    // 走っている電車も数えて、1日の本数をこえる電車は出さない。最後の電車が出たとき、ほかの電車は残らない。
+    this.trains.left = () => progress.dayTrains - progress.trains - this.trains.trains.filter((t) => t.phase !== "away").length;
+    this.trains.headway = () => config.day.seconds / progress.dayTrains;
+    this.trains.crosses = (a, b) => this.town.crosses(a, b);
+    this.syncTrains();
     this.traffic = new TrafficSystem(this.town, this.trains, config);
     this.elevators = new ElevatorSystem(map, config);
     this.passengers = new PassengerSystem({ map, nav: this.nav, outside: this.outside, trains: this.trains, elevators: this.elevators, progress, bus, config, random });
-    this.service = new ServiceSystem({ passengers: this.passengers, trains: this.trains, progress, nav: this.nav, book, bus, config, random });
-    this.rush = new RushSystem({ trains: this.trains, progress, book, bus, config, random });
+    this.service = new ServiceSystem({ passengers: this.passengers, trains: this.trains, progress, nav: this.nav, book, settings, bus, config, random });
+    this.rush = new RushSystem({ trains: this.trains, progress, book, settings, bus, config, random });
     this.time = 0;
-    // 走っている電車も数えて、1日の本数をこえる電車は出さない。最後の電車が出たとき、ほかの電車は残らない。
-    this.trains.canStart = () => progress.trains + this.trains.trains.filter((t) => t.phase !== "away").length < config.day.trainsPerDay;
     bus.on("train:departed", () => { if (!progress.dayDone) progress.countTrain(); });
     this.wasOpen = !progress.dayDone; // 営業中に dayDone になった瞬間を見つけるため
+  }
+
+  /** 電車を出す順番の記録と、開通している路線系統の数で決まる本数を、progress と合わせる。 */
+  syncTrains() {
+    this.trains.served = this.progress.served;
+    this.progress.setLines(new Set(this.trains.trains.map((t) => t.line)).size);
+  }
+
+  /** えらんだ LRT の曲がる向きを反映する。外を走っている LRT があれば、いなくなってから。変わったら true。 */
+  syncTurn() {
+    if (this.town.turnMode === this.settings.lrtTurn) return false;
+    if (this.trains.trains.some((t) => (t.phase === "arriving" || t.phase === "departing") && this.town.isTram(t))) return false;
+    this.town.turnMode = this.settings.lrtTurn;
+    this.mapChanged();
+    this.bus.emit("town:changed");
+    return true;
   }
 
   mapChanged() {
@@ -47,6 +68,7 @@ export class Simulation {
     this.town.refresh();
     this.traffic.refresh();
     this.trains.refresh();
+    this.syncTrains();
     this.elevators.refresh();
     this.passengers.onMapChanged();
     this.service.checkGoal();
@@ -111,8 +133,10 @@ export class Simulation {
 
   /** いまの駅でつながっていないところ。師匠の助言に使う。 */
   problems() {
-    const out = [];
+    const out = [], gaps = this.map.brokenRows();
+    if (gaps.length) out.push(gaps[0].turned ? "rail_turn" : "rail_gap");
     if (this.map.mixedRows().length) out.push("rail_mixed");
+    else if (gaps.length && !this.trains.trains.length) { /* 上の rail_gap が、同じことをくわしく伝える */ }
     else if (!this.trains.trains.length) out.push("no_track");
     else if (!this.trains.waitSlots().length) out.push("no_edge");
     if (!this.passengers.exitGoals().length) out.push("no_exit");
@@ -141,6 +165,7 @@ export class Simulation {
       this.traffic.update(h);
       // 乗客や電車をたどっている途中で変えないよう、1歩が終わってから反映する。
       this.syncArea();
+      this.syncTurn();
       if (this.wasOpen && this.progress.dayDone) return this.closeDay();
     }
   }
