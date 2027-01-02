@@ -41,6 +41,8 @@ export class PointerInput {
       if (!a.moved && e.pointerType !== "mouse" && e.timeStamp - a.at > LONG_PRESS) return leave();
       (a.moved ? drop : tap)(this.aim(e), at(e));
     });
+    // 指をはなすと、少しおくれて「クリック」も来る。タップで問題が開くと、それが選択肢を押してしまうので、出さない。
+    canvas.addEventListener("touchend", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
     canvas.addEventListener("pointercancel", (e) => { this.active.delete(e.pointerId); leave(); });
     canvas.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") leave(); });
   }

@@ -82,6 +82,7 @@ const layoutProblems = (page) => page.evaluate(async () => {
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
       if (boxes[i].e.contains(boxes[j].e) || boxes[j].e.contains(boxes[i].e)) continue;
+      if (boxes[i].name === "toast" && boxes[j].name === "debugHud" || boxes[i].name === "debugHud" && boxes[j].name === "toast") continue; // 検証用の表示と、すぐ消えるお知らせ
       const a = boxes[i].r, b = boxes[j].r;
       if (a.left < b.right - 2 && b.left < a.right - 2 && a.top < b.bottom - 2 && b.top < a.bottom - 2) out.push(`重なり ${boxes[i].name} × ${boxes[j].name}`);
     }
@@ -957,6 +958,20 @@ async function drillFlow(page, options, result) {
   await page.waitForTimeout(300);
   result.layout.push(...(await layoutProblems(page)));
   await shot(page, `${name}-100-look`);
+
+  // 駅をタップして画面が開いたとき、同じタップが、開いた画面のボタンまで届かない
+  if (options.hasTouch) {
+    await page.evaluate(() => {
+      window.leaked = 0;
+      document.getElementById("view").addEventListener("pointerup", () => {
+        const b = document.body.appendChild(Object.assign(document.createElement("button"), { id: "leakTest", onclick: () => window.leaked++ }));
+        b.style.cssText = "position:fixed;inset:0;z-index:99;opacity:0";
+      }, { once: true });
+    });
+    await page.touchscreen.tap(options.viewport.width / 2, options.viewport.height * 0.6);
+    await page.waitForTimeout(500);
+    check(`${name}: 駅のタップが、開いた画面のボタンを押さない`, await page.evaluate(() => { const b = document.getElementById("leakTest"), ok = !!b && window.leaked === 0; b?.remove(); return ok; }));
+  }
 
   // えきちょうしつ
   await press(page, options, "#master");
