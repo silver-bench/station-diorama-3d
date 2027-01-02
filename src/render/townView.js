@@ -13,7 +13,7 @@ import { RAIL } from "./tracks.js";
 // 道路・建物・木・街灯・看板・LRT の軌道を 1 つの形にまとめ、1 回で描く。走る車は、種類ごとに 1 回。
 
 const GROUND = -1.06, ROAD = CONFIG.town.roadY;
-const WALLS = ["#eadfcb", "#e2d0bb", "#dcd8cc", "#ece3ce", "#d8d5c2", "#e5d4c2", "#ddd3c6", "#e8dabb"];
+const WALLS = ["#eadfcb", "#dfbfa6", "#d3d6c4", "#ece3ce", "#c9cfc9", "#e3c9ae", "#ddd3c6", "#e8dabb"];
 const OFFICE = ["#d8d1c2", "#c9c7bd", "#dcd6c8", "#bfc3bf", "#d1cabb", "#d9cdb9", "#c5c8bd", "#d5d0c6"];
 const ROOFS = ["#a9614a", "#5d7f9a", "#747c80", "#8c5f49", "#6a7680", "#4f6a7e", "#9a7a56", "#6b6e74"];
 const AWNINGS = ["#b9564a", "#4f7fa6", "#5b8f6b", "#cf8a4a", "#8a7ba3", "#b36d80", "#5f9795", "#c29a3d"];
@@ -60,7 +60,12 @@ const BUILD = {
   },
   shop(b, { w, d, storey, floors, tone }) {
     const h = storey * floors;
-    b.box(mat(WALLS[(tone + 3) % 8]), w, h, d).box(mat("#a39d92"), w + 0.12, 0.2, d + 0.12, 0, h, 0).box(mat("#8b877f"), 0.9, 0.35, 0.7, w * 0.22, h + 0.18, -d * 0.15);
+    b.box(mat(WALLS[(tone + 3) % 8]), w, h, d).box(mat("#a39d92"), w + 0.12, 0.2, d + 0.12, 0, h, 0);
+    // よせむねの かわら屋根
+    const tiles = kawara(ROOFS[(tone * 5 + 1) % 8]), X = w / 2 + 0.25, Z = d / 2 + 0.25, R = w / 2 - 1.2, y0 = h + 0.18, y1 = h + 1.15;
+    b.quad(tiles, [-X, y0, Z], [X, y0, Z], [R, y1, 0], [-R, y1, 0]).quad(tiles, [X, y0, -Z], [-X, y0, -Z], [-R, y1, 0], [R, y1, 0]);
+    for (const s of [-1, 1]) b.quad(tiles, [s * X, y0, s * Z], [s * X, y0, -s * Z], [s * R, y1, 0], [s * R, y1, 0]);
+    b.box(mat("#6a5c50"), R * 2 + 0.2, 0.12, 0.2, 0, y1 - 0.05, 0);
     b.panel(mat("#8fb4cc", { glow: -1.9 }), w - 0.5, 1.05, 0, 0.66, d / 2 + 0.02);
     b.box(mat("#6e4526"), 0.07, 1.1, 0.05, 0.5, 0.1, d / 2 + 0.02);
     for (let i = 0; i < 8; i++) {
@@ -103,13 +108,13 @@ const hotelMat = () => textureMat("hotel", 128, 36, (g, w, h) => {
 }, -1);
 /** 「つぎは ここが ひろがる！」の看板の絵。 */
 export const nextMat = () => textureMat("nextArea", 512, 176, (g, w, h) => {
-  g.fillStyle = "#ffd02e"; g.fillRect(0, 0, w, h);
+  g.fillStyle = "#e3b845"; g.fillRect(0, 0, w, h);
   g.fillStyle = "#26282b"; g.fillRect(10, 10, w - 20, h - 20);
-  g.fillStyle = "#ffd02e"; g.fillRect(16, 16, w - 32, h - 32);
+  g.fillStyle = "#e3b845"; g.fillRect(16, 16, w - 32, h - 32);
   g.fillStyle = "#26282b"; fitText(g, "🚧 つぎは ここが", w / 2, 58, w - 60, 56); fitText(g, "ひろがる！", w / 2, 122, w - 60, 60);
 }, 0.3);
-const taxiMat = () => textureMat("taxiStop", 96, 48, (g, w, h) => { g.fillStyle = "#ffb400"; g.fillRect(0, 0, w, h); g.fillStyle = "#24323c"; fitText(g, "タクシー", w / 2, h / 2 + 1, w - 8, 24); }, -0.8);
-const busMat = () => textureMat("busStop", 96, 48, (g, w, h) => { g.fillStyle = "#1f6fc4"; g.fillRect(0, 0, w, h); g.fillStyle = "#fff"; fitText(g, "バス", w / 2, h / 2 + 1, w - 8, 30); }, -0.8);
+const taxiMat = () => textureMat("taxiStop", 96, 48, (g, w, h) => { g.fillStyle = "#e0ab3c"; g.fillRect(0, 0, w, h); g.fillStyle = "#24323c"; fitText(g, "タクシー", w / 2, h / 2 + 1, w - 8, 24); }, -0.8);
+const busMat = () => textureMat("busStop", 96, 48, (g, w, h) => { g.fillStyle = "#3c6f9f"; g.fillRect(0, 0, w, h); g.fillStyle = "#fff"; fitText(g, "バス", w / 2, h / 2 + 1, w - 8, 30); }, -0.8);
 
 function tree(b, { x, z, s, tone }) {
   b.at(x, GROUND, z, (x * 7 + z * 3) % 6).cyl(mat("#8a5a3c"), 0.18 * s, 1.1 * s, 0, 0, 0, 5, 0.13 * s);
@@ -237,10 +242,10 @@ export class TownView {
         this.rect(b, mat("#ffffff"), { x: c - h, z: z + k * 3.25 - 0.1, w, d: 0.2 }, ROAD + 0.01);
         // けいほうき（黄色と黒）
         const px = cx - s * h * 1.06 * k * s, pz = cz + k * 2.1;
-        b.box(mat("#ffd02e"), 0.14, 1.9, 0.14, px, GROUND, pz);
+        b.box(mat("#e3b845"), 0.14, 1.9, 0.14, px, GROUND, pz);
         for (const y of [0.4, 1.0, 1.6]) b.box(mat("#26282b"), 0.15, 0.24, 0.15, px, GROUND + y, pz);
-        for (const q of [-1, 1]) b.quad(mat("#ffd02e"), ...[[-0.42, -0.06], [0.42, -0.06], [0.42, 0.06], [-0.42, 0.06]].map(([u, v]) => [px + k * (u - v * q) * 0.7, GROUND + 2.15 + (u * q + v) * 0.7, pz + k * 0.09]), [0, 0, k]);
-        for (const dx of [-0.24, 0.24]) b.box(mat("#ff4538", { glow: 0.5 }), 0.18, 0.18, 0.2, px + dx, GROUND + 1.5, pz, true);
+        for (const q of [-1, 1]) b.quad(mat("#e3b845"), ...[[-0.42, -0.06], [0.42, -0.06], [0.42, 0.06], [-0.42, 0.06]].map(([u, v]) => [px + k * (u - v * q) * 0.7, GROUND + 2.15 + (u * q + v) * 0.7, pz + k * 0.09]), [0, 0, k]);
+        for (const dx of [-0.24, 0.24]) b.box(mat("#d8574a", { glow: 0.5 }), 0.18, 0.18, 0.2, px + dx, GROUND + 1.5, pz, true);
       }
     }
   }
@@ -275,15 +280,15 @@ export class TownView {
   drawPlaza(b, { island, busStop, taxis }) {
     const cx = this.X(island.x + island.w / 2), cz = this.Z(island.z + island.d / 2);
     b.at(cx, ROAD, cz).box(mat("#e6dfd0"), island.w, 0.16, island.d).box(mat("#8dad62"), island.w - 0.3, 0.1, island.d - 0.25, 0, 0.14, 0);
-    for (let x = -island.w / 2 + 0.8; x < island.w / 2 - 0.5; x += 0.55) b.box(mat(["#ff8fbf", "#ffd23f", "#ffffff", "#ff7b54"][Math.round(x * 2 + 40) % 4]), 0.2, 0.14, 0.2, x, 0.22, ((x * 10) % 2) * 0.05);
+    for (let x = -island.w / 2 + 0.8; x < island.w / 2 - 0.5; x += 0.55) b.box(mat(["#d98fa3", "#e0bb52", "#ffffff", "#cf7f5c"][Math.round(x * 2 + 40) % 4]), 0.2, 0.14, 0.2, x, 0.22, ((x * 10) % 2) * 0.05);
     // のりばの しるし。バスは歩道の側、タクシーは道路の外がわ
     const stop = (m, x, z) => b.at(this.X(x), 0, this.Z(z)).box(mat("#55626d"), 0.07, 1.7, 0.07).box(mat("#26323c"), 0.84, 0.46, 0.07, 0, 1.6, 0, true).panel(m, 0.78, 0.4, 0, 1.83, 0.045).panel(m, 0.78, 0.4, 0, 1.83, -0.045, Math.PI);
     stop(busMat(), busStop.x + 2.6, this.town.depth + 2.7);
-    b.at(this.X(busStop.x), 0, this.Z(this.town.depth + 2.5)).box(mat("#1f6fc4"), 3, 0.1, 0.8, 0, 2.1, 0, true);
+    b.at(this.X(busStop.x), 0, this.Z(this.town.depth + 2.5)).box(mat("#3c6f9f"), 3, 0.1, 0.8, 0, 2.1, 0, true);
     for (const x of [-1.35, 1.35]) b.box(mat("#55626d"), 0.07, 2.1, 0.07, x, 0, -0.3);
     b.box(mat("#c98d4f"), 1.8, 0.08, 0.34, 0, 0.42, -0.2, true);
-    this.rect(b, mat("#ffd02e"), { x: busStop.x - 3, z: busStop.z + 0.12, w: 6, d: 0.08 }, ROAD + 0.012);
-    this.rect(b, mat("#ffd02e"), { x: busStop.x - 3, z: busStop.z + 2.1, w: 6, d: 0.08 }, ROAD + 0.012);
+    this.rect(b, mat("#e3b845"), { x: busStop.x - 3, z: busStop.z + 0.12, w: 6, d: 0.08 }, ROAD + 0.012);
+    this.rect(b, mat("#e3b845"), { x: busStop.x - 3, z: busStop.z + 2.1, w: 6, d: 0.08 }, ROAD + 0.012);
     const [first] = taxis;
     b.at(this.X(first.x - 2.4), GROUND, this.Z(first.z + 1.3)).box(mat("#55626d"), 0.07, 1.8, 0.07).box(mat("#26323c"), 0.84, 0.46, 0.07, 0, 1.6, 0, true).panel(taxiMat(), 0.78, 0.4, 0, 1.83, 0.045).panel(taxiMat(), 0.78, 0.4, 0, 1.83, -0.045, Math.PI);
     for (const t of taxis) { b.at(this.X(t.x), ROAD, this.Z(t.z), Math.PI / 2); CAR_SHAPES.taxi(b); }
@@ -357,7 +362,7 @@ const carBody = (body, glass) => (b) => {
   taper(b, glass, [1.2, 1.9], [1.0, 1.15], 0.72, 0.4, -0.15);
   b.box(body, 1.04, 0.06, 1.2, 0, 1.12, -0.15);
   for (const s of [-1, 1]) b.box(body, 0.05, 0.38, 0.08, s * 0.545, 0.74, -0.15);
-  for (const x of [-0.45, 0.45]) b.box(mat("#fff8d6", { glow: -1 }), 0.24, 0.14, 0.06, x, 0.42, 1.4, true).box(mat("#ff4538", { glow: -1 }), 0.24, 0.12, 0.06, x, 0.44, -1.4, true);
+  for (const x of [-0.45, 0.45]) b.box(mat("#fff8d6", { glow: -1 }), 0.24, 0.14, 0.06, x, 0.42, 1.4, true).box(mat("#d8574a", { glow: -1 }), 0.24, 0.12, 0.06, x, 0.44, -1.4, true);
 };
 const CAR_SHAPES = {
   car: carBody(mat("#ffffff"), mat("#4b6478", { glow: -1.1 })),
@@ -371,6 +376,6 @@ const CAR_SHAPES = {
     b.box(body, 1.66, 1.75, 5, 0, 0.26, 0, true).box(red, 1.68, 0.36, 5.02, 0, 0.46, 0, true).box(mat("#d9d5c6"), 1.2, 0.12, 3.4, 0, 2.01, -0.2);
     for (const s of [-1, 1]) for (let i = 0; i < 5; i++) b.panel(glass, 0.78, 0.66, s * 0.845, 1.38, -1.9 + i * 0.92, s * (Math.PI / 2));
     b.panel(mat("#48657a", { glow: 0.1 }), 1.5, 0.86, 0, 1.34, 2.52).panel(glass, 1.3, 0.6, 0, 1.4, -2.52, Math.PI).panel(busMat(), 0.8, 0.2, 0, 1.88, 2.525);
-    for (const x of [-0.6, 0.6]) b.box(mat("#fff8d6", { glow: -1 }), 0.26, 0.16, 0.06, x, 0.6, 2.51, true).box(mat("#ff4538", { glow: -1 }), 0.24, 0.14, 0.06, x, 0.6, -2.51, true);
+    for (const x of [-0.6, 0.6]) b.box(mat("#fff8d6", { glow: -1 }), 0.26, 0.16, 0.06, x, 0.6, 2.51, true).box(mat("#d8574a", { glow: -1 }), 0.24, 0.14, 0.06, x, 0.6, -2.51, true);
   },
 };

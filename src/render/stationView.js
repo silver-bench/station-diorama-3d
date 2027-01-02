@@ -128,14 +128,14 @@ export class StationView {
    * そうえきちょうと みならいは駅前の歩道、うめさんは最初の売店のカウンターの中、きりこさんは改札のとなり（手動改札なら、パーツの形に入っている）。
    */
   castSpots(yard) {
-    const { grid, map, sim: { outside } } = this, out = [], all = [...map.placements.values()], key = (c) => `${c.x},${c.z}`;
+    const { grid, map, sim: { outside, town } } = this, out = [], all = [...map.placements.values()], key = (c) => `${c.x},${c.z}`;
     const keep = new Set([...outside.descents.flatMap((d) => rectCells(d.landing).map(key)), ...yard.street.flatMap((s) => [-1, 0, 1].map((k) => key({ x: s.x + k, z: s.z })))]);
-    const z = grid.depth + outside.cfg.sidewalk - 1, free = (x) => outside.isSidewalk(x, z) && ![outside.reserved, outside.paved, keep].some((s) => s.has(key({ x, z })));
-    const mid = Math.floor(grid.width / 2), x = Array.from({ length: grid.width - 4 }, (_, i) => i + 2).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid)).find((x) => free(x) && free(x + 1));
+    const z = grid.depth + outside.cfg.sidewalk - 1, free = (x) => outside.isSidewalk(x, z) && ![outside.reserved, outside.paved, keep].some((s) => s.has(key({ x, z }))) && !(town.plaza && Math.abs(x + 0.5 - town.plaza.busStop.x) < 5);
+    const mid = Math.floor(grid.width / 2), x = Array.from({ length: grid.width - 4 }, (_, i) => i + 2).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid)).find((x) => [-1, 0, 1, 2].every((k) => free(x + k)));
     if (x !== undefined) out.push({ id: "socho", f: 0, x: grid.worldX(x), y: 0, z: grid.worldZ(z), ry: 0.35 }, { id: "player", f: 0, x: grid.worldX(x + 1), y: 0, z: grid.worldZ(z), ry: -0.2 });
     const shop = all.find((pl) => pl.part === "kiosk_shop");
     if (shop) {
-      const c = placementCenter(grid, map.part(shop), shop), ry = rotToRadians(shop.rot), dx = 0.42, dz = -0.2;
+      const c = placementCenter(grid, map.part(shop), shop), ry = rotToRadians(shop.rot), dx = 0.42, dz = -0.05;
       out.push({ id: "ume", f: shop.floor, x: c.x + Math.cos(ry) * dx + Math.sin(ry) * dz, y: c.y, z: c.z - Math.sin(ry) * dx + Math.cos(ry) * dz, ry });
     }
     const gates = all.filter((pl) => map.part(pl).gate === "ticket");

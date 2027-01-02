@@ -11,6 +11,7 @@ export class PartLibrary {
   constructor(catalog, config) {
     this.catalog = catalog;
     this.ctx = { floorHeight: config.floorHeight, floors: config.floors.filter((f) => !f.unlock) };
+    this.allFloors = config.floors;
     this.base = new Map();
     this.full = new Map();
     this.fromGlb = new Set();
@@ -43,7 +44,7 @@ export class PartLibrary {
   lift(part, top) {
     if (this.fromGlb.has(part.id)) return this.pieces(part);
     const key = `${part.id}^${top}`;
-    if (!this.base.has(key)) this.base.set(key, buildProcedural(part, { ...this.ctx, floors: this.ctx.floors.slice(0, top + 1), full: false }));
+    if (!this.base.has(key)) this.base.set(key, buildProcedural(part, { ...this.ctx, floors: this.allFloors.slice(0, top + 1), full: false }));
     return this.base.get(key);
   }
 

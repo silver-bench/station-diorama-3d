@@ -9,7 +9,7 @@ import { nextMat } from "./townView.js";
 /** 昼・夕方・夜の光。うすい色の背景の上に置いた模型を、大きな窓の光で見ている感じにする。glow は、窓やホーム灯の明るさ。 */
 const SKY = [
   { sky: "#f1e8d8", hemiSky: "#fffaf0", hemiGround: "#c9b79f", hemi: 1.95, sun: "#fff0d6", sunPower: 1.75, line: "#2f6fa8", glow: 0 },
-  { sky: "#e9b483", hemiSky: "#ffe2c6", hemiGround: "#a98878", hemi: 1.6, sun: "#ffb26b", sunPower: 1.75, line: "#8a5a34", glow: 0.5 },
+  { sky: "#e9b483", hemiSky: "#ffe2c6", hemiGround: "#a98878", hemi: 1.6, sun: "#ffb26b", sunPower: 1.75, line: "#8a5a34", glow: 0.65 },
   { sky: "#222c48", hemiSky: "#a3b2dd", hemiGround: "#575a78", hemi: 1.3, sun: "#b9c4f0", sunPower: 0.7, line: "#a9d0ff", glow: 1 },
 ];
 /** 光の番号。setTime() に渡す。 */

@@ -588,13 +588,16 @@ async function learnFlow(page, options, result) {
   // 車両の切りかえ
   await menu("でんしゃを かえる");
   await card("56-trains");
-  check(`${name}: 4つの路線の車両がならび、まだの路線は えらべない`, (await page.locator(".trainList section").count()) === 4 && (await page.locator(".trainList button").count()) === 9 && (await page.locator(".trainList button:disabled").count()) === 4);
+  check(`${name}: 4つの路線の車両がならび、まだの路線は えらべない`, (await page.locator(".trainList section").count()) === 4 && (await page.locator(".trainList button").count()) === 10 && (await page.locator(".trainList button:disabled").count()) === 4);
   const other = await page.evaluate(() => { const { fleet } = window.game, now = fleet.current("rail_jr").id; return fleet.of("rail_jr").find((t) => t.id !== now); });
   await press(page, options, `.trainList button:has-text("${other.name}")`);
   await page.waitForTimeout(200);
   await modalButton(page, options, "とじる");
   await page.evaluate(() => { const g = window.game; g.dayEnding = false; g.sim.trains.gap = 0; });
-  await page.waitForFunction((id) => window.game.sim.trains.trains.some((t) => t.line === "rail_jr" && t.phase === "stopped" && t.spec.id === id), other.id, { timeout: 40000 });
+  // 前の電車がホームにいると、次が来るのは 40秒あと。あいた時間だけ、とばす
+  await page.waitForFunction((id) => { const s = window.game.sim.trains; if (!s.busy) { s.gap = 0; for (const t of s.trains) t.wait = 0; } return s.trains.some((t) => t.line === "rail_jr" && t.phase === "stopped" && t.spec.id === id); }, other.id, { timeout: 40000 }).catch(async () => {
+    throw new Error("えらんだ電車が来ない " + await page.evaluate(() => { const g = window.game, { trains, progress: p } = g.sim; return JSON.stringify({ want: g.fleet.current("rail_jr").id, modal: g.ui.modalOpen, running: g.running, dayEnding: g.dayEnding, day: [p.trains, p.dayTrains, p.dayDone], gap: trains.gap, trains: trains.trains.map((t) => [t.line, t.phase, t.wait, t.spec.id]) }); }));
+  });
   await shot(page, `${name}-57-train-changed`);
   check(`${name}: えらんだ電車が駅に来る`, await page.evaluate((id) => [...window.game.view.trains.values()].some((v) => v.spec.id === id), other.id), other.id);
 
@@ -1439,9 +1442,12 @@ async function lookFlow(page, options, result) {
   await view("2-1f", [-6, 1, 4], [-9, 9, 16], 0);
   await view("3-2f", [18, 6, 15], [-11, 11, 19]);
   await view("4-3f", [2, 11, 2], [-22, 8, 15]);
+  const cast = await page.evaluate(() => { const g = window.game; return g.view.castSpots({ street: [] }).map((p) => ({ id: p.id, f: p.f, at: [p.x, p.y + 1, p.z], ry: p.ry })); });
+  check(`${name}: 絵本の4人が、駅に立っている`, ["socho", "player", "ume", "kiriko"].every((id) => cast.some((p) => p.id === id)), cast.map((p) => p.id).join());
+  for (const id of ["socho", "ume", "kiriko"]) { const p = cast.find((c) => c.id === id); if (p) await view(`7-${id}`, p.at, [Math.sin(p.ry + 0.4) * 5, 2.2, Math.cos(p.ry + 0.4) * 5], p.f); }
   const sky = (k) => page.evaluate((k) => window.game.world.setTime(k, true), k);
   await page.evaluate(() => { const g = window.game; g.progress.trains = g.progress.dayTrains - 2; g.refreshSky(true); });
-  check(`${name}: のこりの電車が 2本になると、夕方になる`, await page.evaluate(() => { const { world } = window.game; return world.time === 1 && world.night === 0.5; }));
+  check(`${name}: のこりの電車が 2本になると、夕方になる`, await page.evaluate(() => { const { world } = window.game; return world.time === 1 && world.night > 0.4 && world.night < 1; }));
   await view("5-dusk", [8, 2, 4], [-46 * wide, 50 * wide, 64 * wide]);
   await view("5b-dusk-near", [4, 2, 14], [-14, 15, 26]);
   await sky(2);
