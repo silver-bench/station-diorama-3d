@@ -789,12 +789,20 @@ async function tutorialFlow(page, options, result) {
   const first = await page.evaluate(() => { const g = window.game; return { count: g.map.placements.size, trains: g.progress.trains, people: g.sim.passengers.list.length, coach: !document.getElementById("coach").hidden, no: document.getElementById("coachStep").textContent }; });
   check(`${name}: 新しいゲームは更地で、電車もお客さんも来ない`, first.count === 0 && first.trains === 0 && first.people === 0 && first.coach && first.no === "1/7", JSON.stringify(first));
   await screen("70-tut-hello");
+  // 案内の枠は小さく、まん中の盤面をふさがない
+  const frame = async (where) => { const r = await page.evaluate(() => { const b = document.querySelector("#coach .talkbox").getBoundingClientRect(); return { left: b.left, right: b.right, bottom: b.bottom, h: b.height, w: innerWidth }; }); frames.push(`${where} ${Math.round(r.h)}`); if (r.h > (r.w <= 480 ? 96 : 120) || (r.w > 1000 && r.right > r.w / 2)) frames.bad = true; };
+  const frames = [];
+  await frame("hello");
   await press(page, options, "#coachNext");
   await waitStep("rail");
   check(`${name}: つぎに押す「おく」が光る`, await page.evaluate(() => document.querySelector('#modes [data-mode="place"]').classList.contains("guide")));
   await screen("71-tut-rail-look");
   await press(page, options, '#modes [data-mode="place"]');
   await screen("72-tut-rail");
+  await frame("rail");
+  const turnAt = () => page.evaluate(() => Math.round(innerWidth - document.getElementById("rotateBtn").getBoundingClientRect().right));
+  const alone = await turnAt();
+  check(`${name}: パーツが1個だけでも、かいてんボタンは右はし`, alone <= 14, String(alone));
   await dragCells(page, options, [0, 7], [23, 7]);
   await waitStep("edge");
   await screen("73-tut-edge");
@@ -837,6 +845,8 @@ async function tutorialFlow(page, options, result) {
   await modalButton(page, options, "どういたしまして");
   await waitStep("finish");
   await screen("80-tut-finish");
+  await frame("finish");
+  check(`${name}: 案内の枠は小さく、盤面のまん中をあける`, !frames.bad, frames.join(" / "));
   const before = await coins();
   await press(page, options, "#coachNext");
   await waitStep("done");
@@ -908,7 +918,11 @@ async function tutorialFlow(page, options, result) {
   check(`${name}: 「さんすう メイン」をえらぶと保存される`, await page.evaluate(() => JSON.parse(localStorage.getItem("station-diorama-3d/save")).settings.subject === "math"));
   await modalButton(page, options, "とじる");
 
-  // さいしょから（2段階）→ スキップ → 直前の駅に もどす
+  // 自販機をえらんで プレビューを出したまま、さいしょから（2段階）→ スキップ → 直前の駅に もどす
+  await press(page, options, '#modes [data-mode="place"]');
+  await page.evaluate(() => { const g = window.game; g.selectGroup("build"); g.selectPart("vending_machine"); g.rotate(); });
+  await tapCell(page, options, 0, 0);
+  check(`${name}: パーツがならんでいても、かいてんボタンの場所は同じ`, (await turnAt()) === alone, `${alone} → ${await turnAt()}`);
   const old = await page.evaluate(() => window.game.map.placements.size);
   await press(page, options, "#menuBtn");
   await page.waitForTimeout(300);
@@ -919,6 +933,16 @@ async function tutorialFlow(page, options, result) {
   await modalButton(page, options, "ほんとうに もどす");
   await waitStep("hello");
   await screen("94-reset-hello");
+  // 「つぎへ」を押さずに「おく」を押しても、パーツバーが空にならず、そのまま線路を敷ける
+  const bar = () => page.evaluate(() => { const g = window.game; return { mode: g.mode, step: g.tutorial.id, part: g.partId, cards: [...document.querySelectorAll("#cards .part")].filter((e) => e.getClientRects().length).map((e) => e.dataset.part).join(), preview: !!g.target, stroke: !!g.stroke }; });
+  const clean = await bar();
+  check(`${name}: 「さいしょから」で、モード・パーツ・プレビューが はじめにもどる`, clean.mode === "look" && clean.step === "hello" && clean.part === "rail_jr" && !clean.preview && !clean.stroke, JSON.stringify(clean));
+  await press(page, options, '#modes [data-mode="place"]');
+  const go = await bar();
+  check(`${name}: 1ばんめの案内で「おく」を押すと、線路のステップへ進む`, go.step === "rail" && go.part === "rail_jr" && go.cards === "rail_jr", JSON.stringify(go));
+  await dragCells(page, options, [0, 7], [23, 7]);
+  await waitStep("edge");
+  await screen("94b-reset-rail");
   await press(page, options, "#coachSkip");
   await card("95-skip");
   await modalButton(page, options, "はい、とばす");
