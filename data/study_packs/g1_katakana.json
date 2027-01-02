@@ -1,0 +1,26 @@
+{
+  "id": "g1_katakana",
+  "title": "カタカナ ことば",
+  "icon": "🔤",
+  "subject": "kokugo",
+  "grade": 1,
+  "template": "picture_choice",
+  "text": "この えの なまえは どれ？",
+  "hint": "こえに だして よんで みよう。ちいさい もじや「ー」の ばしょに きを つけてね。",
+  "items": [
+    {"picture":"🌷","answer":"チューリップ","wrong":["チュリップ","チューリプ"]},
+    {"picture":"🍫","answer":"チョコレート","wrong":["チヨコレート","チョコレト"]},
+    {"picture":"🍨","answer":"アイスクリーム","wrong":["アイスクリム","アイスクリーン"]},
+    {"picture":"🚕","answer":"タクシー","wrong":["タクシ","タクーシ"]},
+    {"picture":"🛗","answer":"エレベーター","wrong":["エレベター","エレベータア"]},
+    {"picture":"🍔","answer":"ハンバーガー","wrong":["ハンバガー","ハンバーガ"]},
+    {"picture":"🥪","answer":"サンドイッチ","wrong":["サンドイチ","サンドイッチー"]},
+    {"picture":"🧃","answer":"ジュース","wrong":["ジユース","ジュス"]},
+    {"picture":"🤖","answer":"ロボット","wrong":["ロボト","ロボツト"]},
+    {"picture":"🍰","answer":"ケーキ","wrong":["ケキ","ケイキー"]},
+    {"picture":"🚀","answer":"ロケット","wrong":["ロケト","ロケツト"]},
+    {"picture":"⚽","answer":"サッカー","wrong":["サカー","サツカー"]},
+    {"picture":"📰","answer":"ニュース","wrong":["ニユース","ニュス"]},
+    {"picture":"🍮","answer":"プリン","wrong":["ブリン","プリソ"]}
+  ]
+}

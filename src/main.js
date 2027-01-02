@@ -1,4 +1,7 @@
 import { createAdvisor } from "./core/advisor/advisor.js";
+import { recommend } from "./core/advisor/recommend.js";
+import { loadStudyBook } from "./core/study.js";
+import { Tutorial } from "./core/tutorial.js";
 import { Builder } from "./core/build.js";
 import { CONFIG } from "./core/config.js";
 import { AudioPlayer } from "./audio/audio.js";
@@ -13,14 +16,14 @@ import { decodeSave, encodeSave } from "./core/transfer.js";
 import { CameraRig } from "./render/cameraRig.js";
 import { FacingGuide } from "./render/facingGuide.js";
 import { PartLibrary } from "./render/partLibrary.js";
-import { PlacementPreview, StationView } from "./render/stationView.js";
+import { GuidePlates, PlacementPreview, StationView } from "./render/stationView.js";
 import { World } from "./render/world.js";
 import { Progress } from "./core/sim/progress.js";
 import { QUEST_KINDS, rewardFor } from "./core/sim/quests.js";
 import { Simulation } from "./core/sim/simulation.js";
 import { DebugHud } from "./ui/debugHud.js";
 import { PointerInput, hitLevel } from "./ui/input.js";
-import { QUESTS, REASONS, UNLOCKS } from "./ui/texts.js";
+import { COACH, QUESTS, REASONS, UNLOCKS } from "./ui/texts.js";
 import { UI } from "./ui/ui.js";
 import { Catalog } from "./core/world/catalog.js";
 import { Grid, footprint } from "./core/world/grid.js";
@@ -37,8 +40,12 @@ function safeStorage() {
 }
 
 class Game {
-  constructor({ catalogJson, preset, lines, trainsJson, kanjiJson }) {
+  /** usePreset は、新しいゲームを 更地ではなく 出来上がった駅で始める（?preset=1。画面の検証用）。 */
+  constructor({ catalogJson, preset, lines, trainsJson, kanjiJson, study, usePreset }) {
     this.preset = preset;
+    this.study = study;
+    this.usePreset = usePreset;
+    this.tutorial = new Tutorial(CONFIG);
     this.catalog = new Catalog(catalogJson);
     this.fleet = new Fleet(trainsJson, this.catalog.rails.map((p) => p.id), CONFIG.train);
     this.book = new KanjiBook(kanjiJson, CONFIG);
@@ -71,12 +78,13 @@ class Game {
       this.book.load(saved.kanji);
       this.fleet.load(saved.trains);
       this.settings.load(saved.settings);
+      this.tutorial.load(saved.tutorial);
       if (saved.version < VERSION) this.store.backup();
       this.migrated = restoreMap(this.map, this.progress, saved);
-    } else this.map.loadPreset(this.preset);
+    } else this.newStation();
     this.audio.setMuted(!!saved?.muted);
 
-    this.sim = new Simulation({ map: this.map, progress: this.progress, bus: this.bus, config: CONFIG, fleet: this.fleet, book: this.book, settings: this.settings });
+    this.sim = new Simulation({ map: this.map, progress: this.progress, bus: this.bus, config: CONFIG, fleet: this.fleet, book: this.book, study: this.study, settings: this.settings, tutorial: this.tutorial });
     this.builder = new Builder({ map: this.map, progress: this.progress });
     const canvas = document.getElementById("view");
     const maxArea = CONFIG.ranks.at(-1).area;
@@ -93,9 +101,15 @@ class Game {
     this.rig = new CameraRig(canvas, this.grid, CONFIG.passenger.eyeHeight, scene.fog, () => Math.max(1, this.map.usedTop));
     this.view = new StationView(scene, this.map, this.library, this.sim, CONFIG, this.rig.camera, this.world);
     this.preview = new PlacementPreview(scene, this.map, this.library, maxArea);
+    this.guidePlates = new GuidePlates(scene, this.grid, 128);
     this.gridLines = this.world.lines;
     this.ui = new UI(CONFIG, {
-      mode: (m) => { this.audio.play("tap"); this.setMode(m); },
+      mode: (m) => { this.audio.play("tap"); this.setMode(m, true); },
+      book: () => this.openBook(),
+      trains: () => this.openTrainsButton(),
+      advise: () => this.advise(),
+      coachNext: () => this.coachNext(),
+      coachSkip: () => this.skipTutorial(),
       view: (v) => { this.audio.play("tap"); this.setView(v); },
       part: (id) => this.selectPart(id),
       rotate: () => this.rotate(),
@@ -138,6 +152,8 @@ class Game {
     this.ui.setUndo(false);
     this.ui.setProgress(this.progress);
     this.refreshNight(true);
+    this.tutorial.resume();
+    this.refreshTutorial();
     window.addEventListener("pagehide", () => this.save());
     document.addEventListener("visibilitychange", () => this.save());
 
@@ -152,7 +168,7 @@ class Game {
     setTimeout(() => this.audio.play("start"), 120);
     this.running = true;
     if (this.daily.report?.news) this.ui.news(this.daily.report.news);
-    if (this.checkDate()) return;
+    if (this.checkDate() || this.tutorial.active) return;
     if (this.migrated) {
       this.say("rail_wide", {}, true);
       if (this.migrated.refund) this.ui.toast(`かたづけた ぶんの 🪙${this.migrated.refund} が もどったよ`);
@@ -191,6 +207,117 @@ class Game {
     bus.on("goal:done", () => this.say("goal_done", {}, true));
     bus.on("rush:offer", () => { audio.play("quest"); this.ui.setRush(true); this.say("rush", {}, true); });
     bus.on("rush:end", () => this.ui.setRush(false));
+    bus.on("tutorial:step", ({ id }) => {
+      audio.play(id === "finish" ? "rank" : "happy");
+      // 電車や お客さんを見るステップでは、カメラのモードにする。
+      if (["train", "quest", "finish"].includes(id) && this.mode !== "look") this.setMode("look");
+      this.refreshTutorial();
+      this.requestSave();
+    });
+  }
+
+  // ---- チュートリアル ----
+
+  /** 新しいゲームの駅。ふだんは更地でチュートリアルから。?preset=1 なら、出来上がった駅。 */
+  newStation() {
+    if (this.usePreset) {
+      this.tutorial.skip();
+      this.map.loadPreset(this.preset);
+    } else {
+      this.tutorial.start();
+      this.map.loadPlacements([]);
+    }
+  }
+
+  /** 案内の枠、目じるし、押してほしいボタンを、いまのステップに合わせる。 */
+  refreshTutorial() {
+    const { tutorial, ui } = this;
+    this.builder.allowed = tutorial.allowed;
+    ui.setOnly(tutorial.allowed);
+    if (!tutorial.active) {
+      this.guidePlates.set([]);
+      return ui.coach(null);
+    }
+    const guide = tutorial.guide();
+    // つぎに使うパーツは、先にえらんでおく。
+    if (guide.part && this.partId !== guide.part && this.picked !== guide.id) {
+      this.picked = guide.id;
+      this.selectPart(guide.part, true);
+    }
+    this.guidePlates.set(guide.cells);
+    const touch = navigator.maxTouchPoints > 0;
+    const text = COACH[guide.id].replace("{cam}", touch ? "2ほんゆびで うごかすと、まわりが みられるよ。" : "みぎドラッグで うごかすと、まわりが みられるよ。").replace("{reward}", CONFIG.tutorial.reward);
+    const next = guide.id === "hello" ? "つぎへ ▶" : guide.id === "finish" ? "かんりょう！" : null;
+    const target = !guide.part ? null : this.mode !== "place" ? '#modes [data-mode="place"]' : `#cards [data-part="${guide.part}"]`;
+    ui.coach({ ...guide, text, next }, target);
+  }
+
+  coachNext() {
+    if (!this.running || this.ui.modalOpen) return;
+    const { tutorial } = this;
+    if (tutorial.id === "hello") {
+      this.audio.play("tap");
+      tutorial.next();
+      return;
+    }
+    const reward = tutorial.finish();
+    if (!reward) return;
+    this.afterTutorial();
+    this.audio.play("rank");
+    this.ui.toast(`🎉 ごほうび 🪙${reward}！ きょうから えきを あけよう`, "good");
+    this.say("greet", { rank: this.progress.rankName }, true);
+  }
+
+  /** スキップ：置いた分のコインを返して、出来上がった単線の駅にする。 */
+  async skipTutorial() {
+    if (!this.running || this.ui.modalOpen) return;
+    this.audio.play("tap");
+    if (!(await this.ui.confirm("おてほんを とばす？", "できあがった えきから はじめるよ。いま おいた ぶんの コインは もどるよ。", "はい、とばす")) || !this.tutorial.active) return;
+    this.progress.adjustCoins([...this.map.placements.values()].reduce((sum, pl) => sum + this.refundOf(pl), 0));
+    this.tutorial.skip();
+    this.clearPreview();
+    this.map.loadPreset(this.preset);
+    this.builder.clearHistory();
+    this.sim.restart();
+    this.view.rebuild();
+    this.afterTutorial();
+    this.say("greet", { rank: this.progress.rankName }, true);
+  }
+
+  afterTutorial() {
+    this.ui.setUndo(this.builder.canUndo);
+    this.refreshTutorial();
+    this.setMode("look");
+    this.ui.setProgress(this.progress);
+    this.save();
+  }
+
+  /** 師匠をタップした。いま おすすめの こうじを、何度でも聞き直せる。 */
+  advise() {
+    if (!this.running) return;
+    this.audio.play("tap");
+    this.say(this.progress.dayDone ? "night" : recommend(this.sim), {}, true);
+  }
+
+  async openBook() {
+    if (!this.running || this.ui.modalOpen) return;
+    this.audio.play("tap");
+    await this.ui.kanji(this.book);
+  }
+
+  async openTrainsButton() {
+    if (!this.running || this.ui.modalOpen) return;
+    this.audio.play("tap");
+    await this.openTrains();
+  }
+
+  async openStudy() {
+    await this.ui.study(this.settings.subject, (mode) => {
+      if (!this.settings.setSubject(mode)) return false;
+      this.audio.play("tap");
+      this.save();
+      return true;
+    });
   }
 
   /** 昇進や検証モードで使えるようになったパーツと階を、ボタンに反映する。 */
@@ -198,6 +325,7 @@ class Game {
 
   /** 師匠のひとこと。同じ助言をくり返しすぎないよう間隔をあける。 */
   async say(event, context = {}, force = false) {
+    if (this.tutorial.active) return; // チュートリアル中は、案内の枠だけが話す
     const now = this.sim.time;
     if (!force && (now - this.lastHint < 7 || now - (this.hints[event] ?? -99) < 40)) return;
     this.lastHint = now;
@@ -363,9 +491,9 @@ class Game {
   checkDate() {
     const before = this.daily.date;
     const morning = this.daily.sync(new Date());
-    if (morning) this.startDay(morning);
+    if (morning && !this.tutorial.active) this.startDay(morning);
     else if (before !== this.daily.date) this.save();
-    return !!morning;
+    return !!morning && !this.tutorial.active;
   }
 
   async startDay({ bonus, early }) {
@@ -438,11 +566,13 @@ class Game {
   debugQuest() {
     if (!this.running || this.ui.modalOpen || this.dayEnding) return;
     if (this.progress.dayDone) return this.ui.toast("よるは おきゃくさんが いないよ");
-    this.questIndex = ((this.questIndex ?? -1) + 1) % QUEST_KINDS.length;
-    const kind = QUEST_KINDS[this.questIndex];
+    const topics = [...QUEST_KINDS, ...this.study.topics()];
+    this.questIndex = ((this.questIndex ?? -1) + 1) % topics.length;
+    const kind = topics[this.questIndex];
     const p = this.sim.service.start(kind, true);
     if (!p) { this.questIndex--; return this.ui.toast("おきゃくさんが くるまで まってね"); }
-    this.ui.toast(`${QUESTS[kind].icon} ${QUESTS[kind].title}`);
+    const meta = QUESTS[kind] ?? this.study.packs.get(kind.slice("study:".length));
+    this.ui.toast(`${meta.icon} ${meta.title}`);
     this.openQuest(p);
   }
 
@@ -453,12 +583,16 @@ class Game {
 
   // ---- 操作 ----
 
-  setMode(mode) {
+  /** byUser は、下のボタンで自分で切りかえたとき。「おく」「けす」に入ったら、カメラの動かしかたを知らせる。 */
+  setMode(mode, byUser = false) {
+    const entered = byUser && mode !== "look" && this.mode !== mode;
     this.mode = mode;
     this.rig.setMode(mode);
     this.ui.setMode(mode);
     this.clearPreview();
     this.updateGrid();
+    if (this.tutorial.active) return this.refreshTutorial();
+    if (entered) this.ui.toast(navigator.maxTouchPoints > 0 ? "✌️ 2ほんゆびで カメラを うごかせるよ" : "🖱️ みぎドラッグで カメラを うごかせるよ");
   }
 
   setView(view) {
@@ -642,9 +776,14 @@ class Game {
     this.ui.setCost({ ...this.stroke.at, ok: false, text });
   }
 
-  commitErase(plan) {
+  async commitErase(plan) {
     this.clearPreview();
     if (!plan.ok) return this.refuse(plan.reason);
+    if (plan.confirm) {
+      const back = plan.refund ? `（🪙${plan.refund} もどるよ）` : "";
+      if (!(await this.ui.confirm(`${plan.targets.length}こ まとめて けす？`, `えらんだ ところを ぜんぶ けすよ${back}。いいかな？`, "はい、けす"))) return;
+      if (plan.targets.some((pl) => this.map.placements.get(pl.id) !== pl)) return; // 確認の間に、駅が変わった
+    }
     this.builder.eraseAll(plan);
     this.audio.play("erase");
     this.ui.toast(`🧽 ${plan.targets.length}こ まとめて けしたよ${plan.refund ? `（🪙${plan.refund} もどったよ）` : ""}${plan.kept.length ? "。でんしゃの せんろは のこしたよ" : ""}`);
@@ -736,10 +875,15 @@ class Game {
 
   refundOf(pl) { return Math.floor(pl.paid * CONFIG.economy.refundRate); }
 
-  erase(pl) {
+  async erase(pl) {
     const part = this.map.part(pl);
     const reason = this.sim.eraseBlocker(pl);
     if (reason) return this.refuse(reason);
+    if (this.sim.stopsTrain(pl) && !this.tutorial.active) {
+      const only = this.sim.trains.trains.length === 1;
+      if (!(await this.ui.confirm("でんしゃが こなくなるよ", `この せんろを けすと、${only ? "えきに" : "この せんろに"} でんしゃが こなくなるよ。けしても いい？`, "はい、けす"))) return;
+      if (this.map.placements.get(pl.id) !== pl || this.sim.eraseBlocker(pl)) return this.refuse("trainHere");
+    }
     const refund = this.refundOf(pl);
     this.builder.erase(pl, refund);
     this.audio.play("erase");
@@ -752,6 +896,7 @@ class Game {
     this.sim.mapChanged();
     this.view.rebuild();
     this.ui.setUndo(this.builder.canUndo);
+    this.refreshTutorial();
     this.requestSave();
   }
 
@@ -809,12 +954,15 @@ class Game {
 
   async reset() {
     if (!(await this.ui.confirmReset())) return;
+    // 直前の駅を 1つだけ残す。建てている途中の駅で、上書きはしない。
+    if (!this.tutorial.active) this.store.keepBeforeReset(this.snapshot());
     const testMode = this.progress.testMode;
     this.progress.reset();
     this.progress.setTestMode(testMode);
     this.daily.finished = null; // じこしんこくは、さいしょからに しても 1日1回のまま
     this.grid.resize(this.progress.area);
-    this.map.loadPreset(this.preset);
+    this.newStation();
+    this.picked = null;
     this.builder.clearHistory();
     this.refreshLocks();
     this.ui.setUndo(false);
@@ -826,6 +974,7 @@ class Game {
     this.home();
     this.ui.setProgress(this.progress);
     this.refreshNight();
+    this.refreshTutorial();
     this.save();
     this.say("greet", { rank: this.progress.rankName }, true);
   }
@@ -841,7 +990,7 @@ class Game {
   snapshot() {
     return {
       placements: this.map.serialize(), progress: this.progress.serialize(), muted: this.audio.muted,
-      area: [this.grid.width, this.grid.depth], daily: this.daily.serialize(), kanji: this.book.serialize(), trains: this.fleet.serialize(), settings: this.settings.serialize(),
+      area: [this.grid.width, this.grid.depth], daily: this.daily.serialize(), kanji: this.book.serialize(), trains: this.fleet.serialize(), settings: this.settings.serialize(), tutorial: this.tutorial.serialize(),
     };
   }
 
@@ -854,14 +1003,23 @@ class Game {
     else if (choice === "kanji") await this.ui.kanji(this.book);
     else if (choice === "trains") await this.openTrains();
     else if (choice === "level") await this.openLevel();
+    else if (choice === "study") await this.openStudy();
     else if (choice === "reset") await this.reset();
     else if (choice === "transfer") await this.openTransfer();
   }
 
   async openTransfer() {
-    const choice = await this.ui.transfer();
+    const backup = this.store.loadBeforeReset();
+    const choice = await this.ui.transfer(!!backup);
+    if (choice === "restore") return this.restoreBackup(backup);
     if (choice === "export") await this.ui.exportData(encodeSave(this.snapshot()));
     else if (choice === "import") await this.importSave();
+  }
+
+  async restoreBackup(data) {
+    if (!(await this.ui.confirm("まえの えきに もどす？", "「さいしょから」を える まえの えきに もどすよ。いまの えきは きえるよ。いいかな？", "はい、もどす"))) return;
+    if (!this.store.replace(data)) return this.ui.notice("ほぞん できなかったよ", "この ブラウザでは ほぞん できないみたいだ。");
+    location.reload();
   }
 
   async importSave() {
@@ -909,6 +1067,7 @@ class Game {
     this.world.update(dt);
     this.view.update(dt, t / 1000);
     this.preview.update(t / 1000);
+    this.guidePlates.update(t / 1000);
     this.rig.update(dt);
     if (this.mode === "place" && this.ui.facing) this.guide.update(this.ui.facing.rot, this.rig.view, dt);
     this.hud?.begin();
@@ -917,6 +1076,7 @@ class Game {
   }
 
   checkProblems(dt) {
+    if (this.tutorial.active) return;
     this.problemT = (this.problemT ?? 5) - dt;
     if (this.problemT > 0) return;
     this.problemT = 5;
@@ -929,9 +1089,11 @@ const ui = document.getElementById("startBtn");
 try {
   const [catalogJson, preset, lines, trainsJson, kanjiJson] = await Promise.all(
     ["parts_catalog", "preset_station", "advisor_lines", "trains_catalog", "kanji_grade1"].map((name) => loadJson(`./data/${name}.json`)));
-  const game = new Game({ catalogJson, preset, lines, trainsJson, kanjiJson });
+  const study = await loadStudyBook(loadJson);
+  const query = new URLSearchParams(location.search);
+  const game = new Game({ catalogJson, preset, lines, trainsJson, kanjiJson, study, usePreset: query.get("preset") === "1" });
   await game.init();
-  if (new URLSearchParams(location.search).get("debug") === "1") {
+  if (query.get("debug") === "1") {
     game.hud = new DebugHud(game.renderer, game.audio, { testMode: (on) => game.setTestMode(on), night: () => game.debugNight(), nextDay: () => game.debugNextDay(), quest: () => game.debugQuest(), rush: () => game.debugRush() });
     window.game = game;
   }

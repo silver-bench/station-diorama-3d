@@ -45,6 +45,22 @@ export class SaveStore {
     try { this.storage.setItem(`${KEY}-v1`, this.storage.getItem(KEY)); } catch { /* 容量が足りなければ、あきらめる */ }
   }
 
+  /** 「さいしょから」の前のセーブを、1つだけ残す。data は、いまの駅（snapshot）。 */
+  keepBeforeReset(data) {
+    try {
+      this.storage.setItem(`${KEY}-before-reset`, JSON.stringify({ version: VERSION, ...data }));
+      return true;
+    } catch { return false; }
+  }
+
+  /** 「さいしょから」の前のセーブ。なければ null。 */
+  loadBeforeReset() {
+    try {
+      const data = JSON.parse(this.storage.getItem(`${KEY}-before-reset`));
+      return data && isKnownVersion(data.version) && Array.isArray(data.placements) ? data : null;
+    } catch { return null; }
+  }
+
   save(data) {
     if (this.locked) return false;
     try {

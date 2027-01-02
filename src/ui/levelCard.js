@@ -1,5 +1,6 @@
 // 「むずかしさ」の画面。Lv.1〜10 から選ぶと、つぎの問題から変わる。
 import { el } from "./dom.js";
+import { PARENT_FROM } from "./questCard.js";
 
 /** 2つずつの段の、もんだいの めやす。 */
 const GUIDE = [
@@ -16,10 +17,10 @@ export function levelPicker(current, levels, reward, choose) {
   info.setAttribute("role", "status");
   const show = (lv) => {
     const [title, text] = GUIDE[Math.ceil(lv / 2) - 1], [coins, rush] = reward(lv);
-    info.replaceChildren(el("b", { textContent: `Lv.${lv} ${title}` }), el("p", { textContent: text }), el("p", { className: "levelCoins", }, el("span", { textContent: `🪙 1もん ${coins}` }), " ", el("span", { textContent: `🔔 ラッシュ ＋${rush}` })));
+    info.replaceChildren(el("b", { textContent: `Lv.${lv} ${title}` }), ...(lv >= PARENT_FROM ? [" ", el("small", { className: "parent", textContent: "👪 おうちの人と" })] : []), el("p", { textContent: text }), el("p", { className: "levelCoins", }, el("span", { textContent: `🪙 1もん ${coins}` }), " ", el("span", { textContent: `🔔 ラッシュ ＋${rush}` })));
   };
   const buttons = Array.from({ length: levels }, (_, i) => {
-    const lv = i + 1, b = el("button", { type: "button", className: `t${Math.ceil(lv / 2)}` }, el("small", { textContent: "Lv." }), el("b", { textContent: lv }));
+    const lv = i + 1, b = el("button", { type: "button", className: `t${Math.ceil(lv / 2)}` }, el("small", { textContent: "Lv." }), el("b", { textContent: lv }), ...(lv >= PARENT_FROM ? [el("i", { textContent: "👪" })] : []));
     b.dataset.level = lv;
     b.setAttribute("aria-label", `レベル ${lv}`);
     b.setAttribute("aria-pressed", lv === current);
@@ -31,5 +32,5 @@ export function levelPicker(current, levels, reward, choose) {
     return b;
   });
   show(current);
-  return [el("h2", { textContent: "🎓 むずかしさ" }), el("p", { className: "trainNote", textContent: "すきな レベルを えらんでね。いつでも かえられるよ。" }), el("div", { className: "levels" }, ...buttons), info];
+  return [el("h2", { textContent: "🎓 むずかしさ" }), el("p", { className: "trainNote", textContent: "すきな レベルを えらんでね。いつでも かえられるよ。👪は おうちの人と。" }), el("div", { className: "levels" }, ...buttons), info];
 }

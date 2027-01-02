@@ -18,9 +18,9 @@ export function decodeSave(text) {
     const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
     const ok = isKnownVersion(data?.version) && Array.isArray(data.placements) && typeof data.progress === "object" && data.progress !== null;
     if (!ok) return null;
-    // area・daily・kanji・trains・settings は、古い版のデータにはない。中身は読み込むときに調べる。
-    const { version, placements, progress, muted, area, daily, kanji, trains, settings } = data;
+    // area・daily・kanji・trains・settings・tutorial は、古い版のデータにはない。中身は読み込むときに調べる。
+    const { version, placements, progress, muted, area, daily, kanji, trains, settings, tutorial } = data;
     // 古い版なら、版も残す。読み直したときに、線路が幅3マスに直る。
-    return { ...(version < VERSION && { version }), placements, progress, muted: !!muted, ...(area && { area }), ...(daily && { daily }), ...(kanji && { kanji }), ...(trains && { trains }), ...(settings && { settings }) };
+    return { ...(version < VERSION && { version }), placements, progress, muted: !!muted, ...(area && { area }), ...(daily && { daily }), ...(kanji && { kanji }), ...(trains && { trains }), ...(settings && { settings }), ...(tutorial && { tutorial }) };
   } catch { return null; }
 }

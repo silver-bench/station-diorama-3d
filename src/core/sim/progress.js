@@ -1,7 +1,10 @@
 import { QUEST_KINDS } from "./quests.js";
 
+/** たすけた回数を数える種類。study は、問題パックの問題。 */
+export const HELP_KINDS = [...QUEST_KINDS, "study"];
+
 const emptyStats = () => ({ boarded: 0, alighted: 0, smiles: 0, coins: 0 });
-const emptyHelped = () => Object.fromEntries(QUEST_KINDS.map((k) => [k, 0]));
+const emptyHelped = () => Object.fromEntries(HELP_KINDS.map((k) => [k, 0]));
 const SHOPS_MAX = 2000; // こわれたセーブで、際限なく読まないため
 
 /** コイン・笑顔・階級・1日の集計（お店の売上と、たすけたお客さんもふくむ）。 */
@@ -47,7 +50,7 @@ export class Progress {
     this.served = (Array.isArray(d.served) ? d.served : []).filter((k) => typeof k === "string" && k.length < 60).slice(-60);
     this.clearDay();
     for (const k of Object.keys(this.stats)) this.stats[k] = num(d.stats?.[k], 0);
-    for (const k of QUEST_KINDS) {
+    for (const k of HELP_KINDS) {
       this.helped[k] = num(d.helped?.[k], 0);
       this.helpedTotal[k] = num(d.helpedTotal?.[k], 0);
     }

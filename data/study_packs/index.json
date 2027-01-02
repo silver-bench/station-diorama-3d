@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "packs": [
+    "g1_katakana",
+    "g1_particles",
+    "g1_opposites",
+    "g1_notices"
+  ]
+}

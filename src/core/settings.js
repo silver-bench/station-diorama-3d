@@ -1,4 +1,5 @@
-// プレイヤーがメニューで決める設定。むずかしさ（Lv.1〜10）と、LRT が外周で曲がる向き。
+// プレイヤーがメニューで決める設定。むずかしさ（Lv.1〜10）、LRT が外周で曲がる向き、べんきょうの しかた（教科の割合）。
+import { SUBJECT_MODES } from "./sim/topics.js";
 import { LRT_TURNS } from "./world/linePath.js";
 
 export class Settings {
@@ -7,13 +8,21 @@ export class Settings {
     this.load();
   }
 
-  /** 古いセーブ（undefined）や壊れた値なら、Lv.1 と「じどう」にする。 */
+  /** 古いセーブ（undefined）や壊れた値なら、Lv.1・「じどう」・「こくご メイン」にする。 */
   load(data) {
     this.level = 1;
     this.lrtTurn = "auto";
+    this.subject = SUBJECT_MODES[0];
     if (!data || typeof data !== "object") return;
     this.setLevel(data.level);
     this.setTurn(data.lrtTurn);
+    this.setSubject(data.subject);
+  }
+
+  setSubject(mode) {
+    if (!SUBJECT_MODES.includes(mode)) return false;
+    this.subject = mode;
+    return true;
   }
 
   setLevel(n) {
@@ -28,5 +37,5 @@ export class Settings {
     return true;
   }
 
-  serialize() { return { level: this.level, lrtTurn: this.lrtTurn }; }
+  serialize() { return { level: this.level, lrtTurn: this.lrtTurn, subject: this.subject }; }
 }

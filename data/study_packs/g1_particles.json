@@ -1,0 +1,25 @@
+{
+  "id": "g1_particles",
+  "title": "くっつき ことば",
+  "icon": "🔗",
+  "subject": "kokugo",
+  "grade": 1,
+  "template": "fill_blank",
+  "text": "［ ］に はいる ひらがなは どれ？",
+  "hint": "くっつきの「は」「を」「へ」は、よみかたと かきかたが ちがうよ。",
+  "items": [
+    {"sentence":"えき ［ ］ いこう！","answer":"へ","wrong":["え","を"]},
+    {"sentence":"きっぷ ［ ］ かうよ","answer":"を","wrong":["お","へ"]},
+    {"sentence":"でんしゃ ［ ］ はやい","answer":"は","wrong":["わ","を"]},
+    {"sentence":"ぼく ［ ］ えきちょうです","answer":"は","wrong":["わ","へ"]},
+    {"sentence":"ドア ［ ］ しめます","answer":"を","wrong":["お","へ"]},
+    {"sentence":"おうち ［ ］ かえろう","answer":"へ","wrong":["え","を"]},
+    {"sentence":"これ ［ ］ わたしの かばんです","answer":"は","wrong":["わ","を"]},
+    {"sentence":"かさ ［ ］ わすれないでね","answer":"を","wrong":["お","へ"]},
+    {"sentence":"うえの かい ［ ］ あがろう","answer":"へ","wrong":["え","を"]},
+    {"sentence":"えきべん ［ ］ たべよう","answer":"を","wrong":["お","へ"]},
+    {"sentence":"きょう ［ ］ いい てんきだね","answer":"は","wrong":["わ","を"]},
+    {"sentence":"うみ ［ ］ むかう でんしゃ","answer":"へ","wrong":["え","を"]},
+    {"sentence":"ベルの おと ［ ］ きこう","answer":"を","wrong":["お","へ"]}
+  ]
+}

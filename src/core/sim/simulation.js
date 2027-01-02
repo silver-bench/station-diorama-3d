@@ -1,6 +1,8 @@
 import { Fleet } from "../fleet.js";
 import { KanjiBook } from "../kanji.js";
 import { Settings } from "../settings.js";
+import { StudyBook } from "../study.js";
+import { Tutorial } from "../tutorial.js";
 import { NavGraph } from "../world/navGraph.js";
 import { frontCells } from "../world/grid.js";
 import { Outside } from "../world/outside.js";
@@ -15,9 +17,9 @@ import { TrainSystem } from "./trains.js";
 
 const MAX_STEP = 0.05;
 
-/** 駅の運営シミュレーション全体。描画にも DOM にも依存しない。fleet（車両）・book（かんじ図鑑）・settings（むずかしさと LRT の曲がる向き）は省略できる。 */
+/** 駅の運営シミュレーション全体。描画にも DOM にも依存しない。fleet（車両）・book（かんじ図鑑）・study（問題パック）・settings・tutorial は省略できる。 */
 export class Simulation {
-  constructor({ map, progress, bus, config, random, fleet = new Fleet(null, map.catalog.rails.map((p) => p.id), config.train), book = new KanjiBook(null, config), settings = new Settings(config) }) {
+  constructor({ map, progress, bus, config, random, fleet = new Fleet(null, map.catalog.rails.map((p) => p.id), config.train), book = new KanjiBook(null, config), study = new StudyBook(), settings = new Settings(config), tutorial = new Tutorial(config) }) {
     this.map = map;
     this.progress = progress;
     this.bus = bus;
@@ -25,6 +27,8 @@ export class Simulation {
     this.fleet = fleet;
     this.book = book;
     this.settings = settings;
+    this.study = study;
+    this.tutorial = tutorial;
     // 3F は昇進で開く。検証モードなどで先に作った駅では、作ったところまで使える。
     map.openTop = () => Math.max(map.usedTop, ...config.floors.filter((f) => progress.canUse(f.unlock)).map((f) => f.level));
     this.nav = new NavGraph(map);
@@ -32,18 +36,22 @@ export class Simulation {
     this.town = new Town(map, this.outside, progress, config, settings.lrtTurn);
     this.trains = new TrainSystem(map, config, bus, fleet);
     // 走っている電車も数えて、1日の本数をこえる電車は出さない。最後の電車が出たとき、ほかの電車は残らない。
-    this.trains.left = () => progress.dayTrains - progress.trains - this.trains.trains.filter((t) => t.phase !== "away").length;
+    // チュートリアル中は、練習の1本だけ。
+    this.trains.left = () => (tutorial.active ? tutorial.trainsLeft : progress.dayTrains - progress.trains - this.trains.trains.filter((t) => t.phase !== "away").length);
     this.trains.headway = () => config.day.seconds / progress.dayTrains;
     this.trains.crosses = (a, b) => this.town.crosses(a, b);
     this.syncTrains();
     this.traffic = new TrafficSystem(this.town, this.trains, config);
     this.elevators = new ElevatorSystem(map, config);
     this.passengers = new PassengerSystem({ map, nav: this.nav, outside: this.outside, trains: this.trains, elevators: this.elevators, progress, bus, config, random });
-    this.service = new ServiceSystem({ passengers: this.passengers, trains: this.trains, progress, nav: this.nav, book, settings, bus, config, random });
-    this.rush = new RushSystem({ trains: this.trains, progress, book, settings, bus, config, random });
+    this.passengers.quiet = () => tutorial.active;
+    this.service = new ServiceSystem({ passengers: this.passengers, trains: this.trains, progress, nav: this.nav, book, study, settings, bus, config, random });
+    this.rush = new RushSystem({ trains: this.trains, progress, book, study, settings, bus, config, random });
+    this.rush.quiet = () => tutorial.active;
     this.time = 0;
-    bus.on("train:departed", () => { if (!progress.dayDone) progress.countTrain(); });
+    bus.on("train:departed", () => { if (!progress.dayDone && !tutorial.active) progress.countTrain(); });
     this.wasOpen = !progress.dayDone; // 営業中に dayDone になった瞬間を見つけるため
+    tutorial.attach(this);
   }
 
   /** 電車を出す順番の記録と、開通している路線系統の数で決まる本数を、progress と合わせる。 */
@@ -72,6 +80,7 @@ export class Simulation {
     this.elevators.refresh();
     this.passengers.onMapChanged();
     this.service.checkGoal();
+    this.tutorial.check();
   }
 
   /** プリセットへ戻すときと、夜・朝になったとき。乗客も電車も最初の状態にする。 */
@@ -125,6 +134,9 @@ export class Simulation {
     return this.routeTrain(pl) !== null;
   }
 
+  /** この線路を1つ消すと、電車が来なくなるか。消す前に、たしかめる。 */
+  stopsTrain(pl) { return this.isRouteRail(pl); }
+
   /** 消せない理由。消せるなら null。電車が走っている行の線路だけは守る。 */
   eraseBlocker(pl) {
     if ((this.routeTrain(pl)?.phase ?? "away") !== "away") return "trainHere";
@@ -160,8 +172,11 @@ export class Simulation {
       this.trains.update(h);
       this.elevators.update(h);
       this.passengers.update(h);
-      this.service.update();
-      this.rush.update(h);
+      if (this.tutorial.active) this.tutorial.update(); // 接客イベントとラッシュは、終わってから
+      else {
+        this.service.update();
+        this.rush.update(h);
+      }
       this.traffic.update(h);
       // 乗客や電車をたどっている途中で変えないよう、1歩が終わってから反映する。
       this.syncArea();

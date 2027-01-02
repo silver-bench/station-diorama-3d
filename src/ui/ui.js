@@ -1,4 +1,5 @@
 import { timeText } from "../core/sim/quests.js";
+import { SUBJECTS } from "./texts.js";
 import { el } from "./dom.js";
 import { kanjiBook, kanjiStamp } from "./kanjiCard.js";
 import { questBody } from "./questCard.js";
@@ -32,8 +33,12 @@ export class UI {
     $("finishBtn").onclick = () => handlers.finish();
     $("rushBtn").onclick = () => handlers.rush();
     $("tourBtn").onclick = () => handlers.tour();
+    $("bookBtn").onclick = () => handlers.book();
+    $("trainBtn").onclick = () => handlers.trains();
+    $("coachNext").onclick = () => handlers.coachNext();
+    $("coachSkip").onclick = () => handlers.coachSkip();
     for (const b of $("groups").children) b.onclick = () => handlers.group(b.dataset.group);
-    $("master").onclick = () => this.say(this.lastWords);
+    $("master").onclick = () => handlers.advise();
     // iPad のページ拡大を止める。
     document.addEventListener("gesturestart", (e) => e.preventDefault());
     // 文字の入力らんでは、はりつけのメニューを使えるようにする。
@@ -46,7 +51,7 @@ export class UI {
       const b = el("button", { type: "button", className: "part", onclick: () => this.on.part(part.id) },
         el("img", { src: icons.get(part.id), alt: "" }), el("b", { textContent: part.name }),
         el("span"),
-        ...(part.upkeep ? [el("small", { textContent: `じゅんびひ ${part.upkeep}` })] : []));
+        ...(part.upkeep ? [el("small", { textContent: `おみせの おかね ${part.upkeep}` })] : []));
       b.dataset.part = part.id;
       this.parts.set(part.id, { b, cost: part.cost, part });
       return b;
@@ -56,9 +61,39 @@ export class UI {
 
   /** パーツバーの しゅるい（"all" / "rail" / "build"）。 */
   setGroup(group) {
+    this.group = group;
     for (const b of $("groups").children) b.setAttribute("aria-pressed", b.dataset.group === group);
-    for (const { b, part } of this.parts.values()) b.hidden = group !== "all" && part.group !== group;
+    this.showParts();
     $("cards").scrollLeft = 0;
+  }
+
+  /** しゅるいと、チュートリアルで使えるパーツ（only）に合わせて、カードを出し入れする。 */
+  showParts() {
+    for (const [id, { b, part }] of this.parts) b.hidden = this.only ? !this.only.has(id) : this.group !== "all" && part.group !== this.group;
+  }
+
+  setOnly(only) {
+    this.only = only;
+    this.showParts();
+  }
+
+  /**
+   * チュートリアルの案内。coach は { no, total, text, next（ボタンの文字。なければ出さない） }。null で終わり。
+   * target は、つぎに押してほしいボタンの CSS セレクタ（なければ null）。
+   */
+  coach(coach, target = null) {
+    for (const e of document.querySelectorAll(".guide")) e.classList.remove("guide");
+    document.body.classList.toggle("tutorial", !!coach);
+    $("coach").hidden = !coach;
+    if (!coach) return;
+    $("coachStep").textContent = `${coach.no}/${coach.total}`;
+    $("coachText").textContent = coach.text;
+    $("coachNext").hidden = !coach.next;
+    $("coachNext").textContent = coach.next ?? "";
+    const e = target && document.querySelector(target);
+    if (!e) return;
+    e.classList.add("guide");
+    if (e.closest("#cards")) e.scrollIntoView({ block: "nearest", inline: "center" });
   }
 
   /** まだ使えないパーツと階に、かぎをつける。canUse は、解禁の階級の番号を受け取る関数。openTop は、開いているいちばん上の階。 */
@@ -77,6 +112,7 @@ export class UI {
     for (const b of document.querySelectorAll("#modes button")) b.setAttribute("aria-pressed", b.dataset.mode === mode);
     $("build").hidden = mode !== "place";
     $("tourBtn").hidden = mode !== "look";
+    $("quick").hidden = mode === "place";
   }
 
   setUndo(can) { $("undoBtn").disabled = !can; }
@@ -145,7 +181,7 @@ export class UI {
     $("eyeBack").hidden = !on;
   }
 
-  /** かんしょうモード。title があれば、ほかの部品をかくして、しばらく名前と戻りかたを出す。null で終わり。 */
+  /** ながめるモード。title があれば、ほかの部品をかくして、しばらく名前と戻りかたを出す。null で終わり。 */
   setTour(title) {
     $("hud").hidden = !!title;
     const e = $("tourHint");
@@ -159,13 +195,26 @@ export class UI {
 
   tourMenu() {
     return this.modal(
-      [el("h2", { textContent: "🎬 かんしょう" }), el("p", { textContent: "きみの えきと まちを、えいがみたいに ながめよう。" })],
+      [el("h2", { textContent: "🎬 ながめる" }), el("p", { textContent: "きみの えきと まちを、えいがみたいに ながめよう。" })],
       [{ label: "🎥 ぐるっと おまかせ", value: "orbit", style: "wide" }, { label: "🚃 でんしゃを おいかける", value: "chase", style: "wide" }, { label: "とじる", value: null, style: "plain" }],
     );
   }
 
   /** おしごとラッシュのボタン。ゲームを止めず、画面のはしに出すだけ。 */
-  setRush(on) { $("rushBtn").hidden = !on; }
+  setRush(on) {
+    $("rushBtn").hidden = !on;
+    this.placeRush();
+  }
+
+  /** ラッシュのボタンが、長い師匠のことばと重なるときは、その下へ。 */
+  placeRush() {
+    const b = $("rushBtn");
+    b.style.top = "";
+    if (b.hidden) return;
+    const m = $("master").getBoundingClientRect(), base = b.offsetParent?.getBoundingClientRect().top ?? 0, top = base + b.offsetTop;
+    // 横から出てくる途中でも正しく測れるように、offset を使う
+    if (m.height && m.right > b.offsetLeft && m.bottom + 6 > top && m.top < top + b.offsetHeight) b.style.top = `${m.bottom + 8 - base}px`;
+  }
 
   setProgress(p) {
     this.number("coins", p.coins);
@@ -173,6 +222,7 @@ export class UI {
     $("rank").textContent = p.rankName;
     const from = this.config.ranks[p.rank].min, next = p.nextRank;
     $("bar").firstElementChild.style.width = `${next ? ((p.smiles - from) / (next.min - from)) * 100 : 100}%`;
+    $("coachCoins").textContent = `🪙${p.coins}`;
     $("nextText").textContent = next ? `あと ${next.min - p.smiles}えがおで しょうしん！` : "さいこうの えきちょう！";
     $("day").textContent = `${p.day}にちめ${p.dayDone ? " 🌙" : ""}`;
     $("trainDots").dataset.text = `🚃${p.trains}/${p.dayTrains}`; // せまい画面では、数字だけを出す
@@ -193,10 +243,9 @@ export class UI {
     if (!text) return;
     this.lastWords = text;
     $("masterText").textContent = text;
-    $("master").classList.remove("quiet");
+    $("master").classList.remove("quiet"); // つぎのことばが来るまで、出したままにする
+    this.placeRush();
     if ($("toast").classList.contains("on")) this.placeToast(); // 師匠の文が長くなると重なるため
-    clearTimeout(this.sayTimer);
-    this.sayTimer = setTimeout(() => $("master").classList.add("quiet"), 9000);
   }
 
   /** 画面の上の短いお知らせ。kind は "good"（置けた）か "bad"（置けない）。 */
@@ -215,7 +264,7 @@ export class UI {
     t.style.top = "";
     const left = (innerWidth - t.offsetWidth) / 2, right = left + t.offsetWidth;
     let top = parseFloat(getComputedStyle(t).top);
-    for (const e of [$("news"), $("status"), $("master"), $("rushBtn"), ...$("right").querySelectorAll("button")]) {
+    for (const e of [$("news"), $("status"), $("master"), $("coach"), $("rushBtn"), ...$("right").querySelectorAll("button")]) {
       const r = e.getBoundingClientRect();
       if (r.width && r.left < right && left < r.right) top = Math.max(top, r.bottom + 10);
     }
@@ -279,6 +328,7 @@ export class UI {
       m.body = [
         el("div", { className: "big", textContent: "😊🎉" }), el("h2", { textContent: "せいかい！ ありがとう！" }),
         el("p", { className: "reward", textContent: `🪙＋${result.coins}　😊＋${result.smiles}` }),
+        ...(result.reduced ? [el("p", { className: "retry", textContent: "1かいで せいかいすると、コインが もっと もらえるよ！" })] : []),
         ...(result.stamp ? [kanjiStamp(result.stamp)] : []),
         ...(result.needsElevator ? [this.talk("この えきには まだ エレベーターが ないんだ。エレベーターを おいて あげよう！ つぎの もくひょうに したよ。")] : []),
       ];
@@ -340,11 +390,34 @@ export class UI {
 
   level(current, levels, reward, choose) { return this.modal(levelPicker(current, levels, reward, choose), [{ label: "とじる", value: null, style: "plain" }]); }
 
-  confirmReset() {
+  /** 2かい たしかめる。2かいめは、ボタンの ならびを逆にして、つづけて押しても進まないようにする。 */
+  async confirmReset() {
+    const first = await this.confirm("さいしょから はじめる？", "いまの えきと コインと えがおが、ぜんぶ さいしょに もどるよ。（かんじずかんは のこるよ）いいかな？", "はい、もどす");
+    if (!first) return false;
     return this.modal(
-      [el("h2", { textContent: "さいしょから はじめる？" }), this.talk("いまの えきと コインと えがおが、ぜんぶ さいしょに もどるよ。（かんじずかんは のこるよ）いいかな？")],
-      [{ label: "はい、もどす", value: true, style: "danger" }, { label: "やめる", value: false, style: "plain" }],
+      [el("h2", { textContent: "ほんとうに もどす？" }), this.talk("さいしょに もどすと、なにも ない ばしょから はじまるよ。まえの えきは、「データを うつす」から 1つだけ もどせるよ。")],
+      [{ label: "やめる", value: false, style: "plain" }, { label: "ほんとうに もどす", value: true, style: "danger" }],
     );
+  }
+
+  /** 「はい / やめる」。 */
+  confirm(title, text, yes) {
+    return this.modal([el("h2", { textContent: title }), this.talk(text)], [{ label: yes, value: true, style: "danger" }, { label: "やめる", value: false, style: "plain" }]);
+  }
+
+  /** べんきょうの しかた。choose(id) で切りかえる。 */
+  study(current, choose) {
+    const buttons = SUBJECTS.map(([id, icon, name, text]) => {
+      const b = el("button", { type: "button" }, el("i", { textContent: icon }), el("b", { textContent: name }), el("small", { textContent: text }));
+      b.dataset.subject = id;
+      b.setAttribute("aria-pressed", id === current);
+      b.onclick = () => {
+        if (!choose(id)) return;
+        for (const o of buttons) o.setAttribute("aria-pressed", o === b);
+      };
+      return b;
+    });
+    return this.modal([el("h2", { textContent: "📚 べんきょうの しかた" }), el("div", { className: "subjects" }, ...buttons)], [{ label: "とじる", value: null, style: "plain" }]);
   }
 
   // ---- メニューとデータひきつぎ ----
@@ -357,9 +430,10 @@ export class UI {
       [
         { label: "📖 かんじずかん", value: "kanji", style: "wide" },
         { label: `🎓 むずかしさ（Lv.${level}）`, value: "level", style: "wide" },
+        { label: "📚 べんきょうの しかた", value: "study", style: "wide" },
         { label: "🚃 でんしゃを かえる", value: "trains", style: "wide" },
         { label: "🎥 カメラを なおす", value: "home", style: "wide" },
-        { label: "📋 データひきつぎ", value: "transfer", style: "wide" },
+        { label: "📋 データを うつす", value: "transfer", style: "wide" },
         { label: "🌱 さいしょから", value: "reset", style: "wide" },
         { label: "とじる", value: null, style: "plain" },
       ],
@@ -368,10 +442,12 @@ export class UI {
     return done;
   }
 
-  transfer() {
+  transfer(hasBackup) {
     return this.modal(
-      [el("h2", { textContent: "データひきつぎ" }), el("p", { textContent: "べつの きかいや ホームがめんの アプリに、えきを うつせるよ。" })],
-      [{ label: "📤 かきだす", value: "export" }, { label: "📥 よみこむ", value: "import" }, { label: "とじる", value: null, style: "plain" }],
+      [el("h2", { textContent: "データを うつす" }), el("p", { textContent: "べつの きかいや ホームがめんの アプリに、えきを うつせるよ。" })],
+      [{ label: "📤 かきだす", value: "export" }, { label: "📥 よみこむ", value: "import" },
+        ...(hasBackup ? [{ label: "↩️ さいしょからの まえに もどす", value: "restore", style: "wide" }] : []),
+        { label: "とじる", value: null, style: "plain" }],
     );
   }
 

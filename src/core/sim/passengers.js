@@ -24,6 +24,8 @@ export class PassengerSystem {
     this.nextId = 1;
     this.spawnT = 0;
     this.rush = this.cfg.openingRush;
+    /** チュートリアル中は、自然には来ない。欲しい物も言わない。Simulation が登録する。 */
+    this.quiet = () => false;
     trains.onAlight = (train, door) => this.spawnAlighter(train, door);
     trains.onRefit = (train) => { for (const p of this.list) if (p.goal?.slot?.train === train) p.replan = true; };
     nav.penalty = (link) => {
@@ -50,13 +52,13 @@ export class PassengerSystem {
       if (r < t.weight) { type = k; break; }
       r -= t.weight;
     }
-    const T = types[type];
+    const T = types[type], calm = this.quiet();
     const p = {
       id: this.nextId++, type, kind, look: Math.floor(this.random() * 1000),
       cell, paid, pos: { ...pos }, heading: 0, moving: false, scale: 0,
       speed: T.speed * (0.9 + this.random() * 0.2), noStairs: !!T.noStairs,
-      need: this.random() < T.needRate ? T.need : null, needT: 0,
-      wantsTicket: kind === "board" && this.random() < this.cfg.ticketRate,
+      need: this.random() < T.needRate && !calm ? T.need : null, needT: 0,
+      wantsTicket: kind === "board" && this.random() < this.cfg.ticketRate && !calm,
       jx: (this.random() - 0.5) * 0.4, jz: (this.random() - 0.5) * 0.4,
       state: "stuck", stuckKind: null, stuckT: 0, holdT: 0, t: 0,
       way: null, goal: null, path: [], i: 0, bubble: null, crowdHelp: false, thanked: false, replan: false,
@@ -118,7 +120,7 @@ export class PassengerSystem {
   spawnAlighter(train, door) {
     if (this.list.length >= this.cfg.max) return;
     const c = this.grid.center(door.f, door.x, door.z);
-    const p = this.create("alight", { f: door.f, x: door.x, z: door.z }, true, { x: c.x, y: c.y, z: c.z - door.side });
+    const p = this.create("alight", { f: door.f, x: door.x, z: door.z }, true, { x: c.x, y: c.y, z: c.z - door.side }, this.quiet() ? "normal" : null);
     p.state = "alight";
     p.target = c;
     p.heading = door.side > 0 ? 0 : Math.PI;
@@ -228,7 +230,7 @@ export class PassengerSystem {
 
   do_ask(p, dt) {
     p.askT += dt;
-    if (p.askT > this.askTime) this.endAsk(p);
+    if (p.askT > this.askTime && !p.quest.patient) this.endAsk(p);
   }
 
   goPlatform(p) {
@@ -337,7 +339,7 @@ export class PassengerSystem {
   }
 
   updateSpawn(dt) {
-    if (this.progress.dayDone) return; // 夜間工事中は、だれも来ない
+    if (this.progress.dayDone || this.quiet()) return; // 夜間工事中とチュートリアル中は、だれも来ない
     this.spawnT -= dt;
     if (this.spawnT > 0) return;
     this.spawnT = this.rush > 0 ? 0.9 : this.cfg.spawnEvery * (0.7 + this.random() * 0.6);
@@ -448,6 +450,10 @@ export class PassengerSystem {
       g.queue = g.queue.filter((q) => q !== p);
       g.busy = p;
       p.link.pay = true;
+      // 手動改札は、駅員さんが切符を見る分だけ待ち、通るのも ゆっくり。
+      const pl = this.map.placements.get(link.pid), effect = (pl && this.map.part(pl).effect) || {};
+      p.link.wait = effect.time ?? 0;
+      p.link.rate = effect.rate ?? 1;
     }
     p.state = "link";
   }
@@ -461,6 +467,7 @@ export class PassengerSystem {
       L.aligned = L.link.kind !== "gate" || this.moveTo(p, start, dt);
       return;
     }
+    if (L.wait > 0) { L.wait -= dt; return; }
     let target = L.points[L.seg];
     if (L.link.kind === "stairs") {
       // 横ずれだけを残して、左右の手すりに当たらないようにする。
@@ -474,7 +481,7 @@ export class PassengerSystem {
       this.progress.earn(coins);
       this.bus.emit("gate:pass", { p, coins, pid: L.link.pid });
     }
-    if (!this.moveTo(p, target, dt, L.link.kind === "stairs" && L.seg === 2 ? 0.75 : 1)) return;
+    if (!this.moveTo(p, target, dt, L.link.kind === "stairs" && L.seg === 2 ? 0.75 : L.rate ?? 1)) return;
     if (++L.seg >= n) this.finishLink(p);
   }
 

@@ -3,8 +3,11 @@
 // 問題の形: { kind, level, text, input: "choice" | "coins", options?, answer, hint, ...見た目のための値 }
 //   choice … options の番号で答える / coins … 渡した合計金額で答える
 // 文はひらがな・カタカナ・数字だけで書く。例外は kanji の選択肢（小1で習う漢字）。
+// 問題パック（core/study.js）の問題も、同じ形になる。
 //
 // むずかしさは Lv.1〜10。2つずつの段（tier 0〜4）で、問題の形が変わる。同じ段の中では、うしろのレベルのほうが数が大きい。
+
+import { TOPIC } from "../study.js";
 
 export const QUEST_KINDS = ["clock", "change", "kanji", "count", "lost", "access", "stock", "family", "seats"];
 export const COINS = [500, 100, 50, 10];
@@ -235,9 +238,16 @@ function seats(random, level) {
 
 const MAKERS = { clock, change, kanji, count, lost, access, stock, family, seats };
 
-/** level は 1〜10。place は { floor, hasElevator }（access が使う）と { book }（kanji が使う）。 */
+/**
+ * level は 1〜10。place は { floor, hasElevator }（access が使う）、{ book }（kanji が使う）、{ study }（問題パックが使う）。
+ * kind は QUEST_KINDS のどれかか、"study:パックid"。パックの問題は kind が "study" になる。
+ */
 export function createQuest(kind, random = Math.random, level = 1, place = {}) {
   const lv = Math.max(1, Math.min(MAX_LEVEL, Math.round(level) || 1));
+  if (kind.startsWith(TOPIC)) {
+    const quest = place.study?.make(kind, random);
+    return quest ? { ...quest, level: lv } : createQuest("kanji", random, lv, place);
+  }
   return { kind, level: lv, ...MAKERS[kind](random, lv, place) };
 }
 

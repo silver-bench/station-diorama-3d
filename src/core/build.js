@@ -1,4 +1,6 @@
 const HISTORY_MAX = 50;
+/** この数以上を まとめて消すときは、確認する。 */
+export const CONFIRM_FROM = 4;
 
 /**
  * 配置・一括配置・削除と、その取り消し（もどす）。
@@ -11,6 +13,8 @@ export class Builder {
     this.map = map;
     this.progress = progress;
     this.history = [];
+    /** 置けるパーツをしぼるとき（チュートリアル中）の id の集まり。null なら、しぼらない。 */
+    this.allowed = null;
   }
 
   /** 長さ n マスの線路（線路以外は n 個）の値段。線路は 1 本分の値段を長さで割り、切り上げる。 */
@@ -18,6 +22,7 @@ export class Builder {
 
   /** まだ昇進していなくて使えないとき、その理由。使えるなら null。 */
   lockOf(part, floor) {
+    if (this.allowed && !this.allowed.has(part.id)) return "tutorialPart";
     const top = floor + (Number.isInteger(part.span) ? part.span - 1 : 0);
     if (!this.progress.canUse(part.unlock)) return "lockedPart";
     return top > this.map.openTop() && this.map.grid.hasFloor(top) ? "lockedFloor" : null;
@@ -145,6 +150,7 @@ export class Builder {
     return {
       ok: targets.length > 0, reason: targets.length ? null : kept.length ? "routeRail" : "nothing",
       floor, cells, targets, kept, refund: targets.reduce((sum, pl) => sum + refundOf(pl), 0),
+      confirm: targets.length >= CONFIRM_FROM, // まとめて たくさん消すときは、たしかめる
     };
   }
 

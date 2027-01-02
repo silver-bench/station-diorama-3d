@@ -37,7 +37,7 @@
       <div id="next"><div id="bar"><span></span></div><small id="nextText"></small></div>
       <div id="dayLine"><b id="day"></b><span id="trainDots"></span></div>
     </section>
-    <button id="master" type="button" aria-label="ししょうの おはなし">
+    <button id="master" type="button" aria-label="ししょうに おすすめの こうじを きく">
       <span class="face">👴<i>🧢</i></span>
       <span id="masterText" role="status"></span>
     </button>
@@ -55,12 +55,28 @@
 
   <button id="rushBtn" type="button" hidden><i>🔔</i><span><b>おしごとラッシュ！</b><small>3もん チャレンジ</small></span></button>
 
+  <section id="coach" aria-label="えきちょうの おてほん" hidden>
+    <span class="face">👴<i>🧢</i></span>
+    <div class="talkbox">
+      <div class="head"><b>そうえきちょう</b><span id="coachStep"></span><span id="coachCoins"></span></div>
+      <p id="coachText" role="status"></p>
+      <div class="acts">
+        <button id="coachNext" type="button" hidden></button>
+        <button id="coachSkip" type="button">スキップ</button>
+      </div>
+    </div>
+  </section>
+
   <div id="toast" role="status"></div>
   <div id="cost" hidden></div>
 
   <div id="bottom">
     <button id="finishBtn" type="button" hidden></button>
-    <button id="tourBtn" class="pill" type="button">🎬 かんしょう</button>
+    <div id="quick">
+      <button id="bookBtn" class="pill" type="button">📖 ずかん</button>
+      <button id="tourBtn" class="pill" type="button">🎬 ながめる</button>
+      <button id="trainBtn" class="pill" type="button">🚃 でんしゃ</button>
+    </div>
     <div id="build" hidden>
       <div id="shelf">
         <div id="groups" role="group" aria-label="パーツの しゅるい">

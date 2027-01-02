@@ -100,7 +100,7 @@ export class StationView {
       if (!batches.has(key)) batches.set(key, { part, top, floor: pl.floor, layer: top !== null ? this.verticals : (vertical ? this.stairs : this.levels).get(pl.floor), list: [] });
       batches.get(key).list.push(pl);
       if (!this.library.fromGlb.has(part.id)) {
-        if (part.gate === "ticket") flaps.push(pl);
+        if (part.gate === "ticket" && !part.manual) flaps.push(pl); // 手動改札には、赤いバーがない
         if (part.link === "elevator") lifts.push(pl);
       }
     }
@@ -139,7 +139,8 @@ export class StationView {
     };
     for (const { geometry, material } of top === null ? this.library.pieces(part) : this.library.lift(part, top)) {
       const m = make(geometry, material);
-      m.castShadow = part.slot !== "floor" && !material.transparent;
+      // 小物は影を落とさない（catalog の shadow: false）。影の描画の回数を減らす。
+      m.castShadow = part.slot !== "floor" && part.shadow !== false && !material.transparent;
       m.receiveShadow = true;
       this.pickables.push(m);
     }
@@ -637,6 +638,30 @@ export class StationView {
 }
 
 const GOOD = new THREE.Color("#2dff8a"), BAD = new THREE.Color("#ff3b30"), KEEP = new THREE.Color("#4ab4ff"), EMPTY = new THREE.Color("#ffffff");
+
+/** チュートリアルの「ここに おくと いいよ」。おすすめのマスを、黄色くゆっくり光らせる。1回でまとめて描く。 */
+export class GuidePlates {
+  constructor(scene, grid, max) {
+    this.grid = grid;
+    const material = new THREE.MeshBasicMaterial({ color: "#ffd400", transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.86, 0.86).rotateX(-Math.PI / 2), material, max);
+    this.mesh.renderOrder = 9;
+    this.mesh.frustumCulled = false;
+    this.mesh.count = 0;
+    this.mesh.visible = false;
+    scene.add(this.mesh);
+  }
+
+  set(cells) {
+    const { grid, mesh } = this;
+    mesh.count = Math.min(cells.length, mesh.instanceMatrix.count);
+    for (let i = 0; i < mesh.count; i++) mesh.setMatrixAt(i, M4.makeTranslation(grid.worldX(cells[i].x), grid.floorY(cells[i].f) + 0.07, grid.worldZ(cells[i].z)));
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.visible = mesh.count > 0;
+  }
+
+  update(time) { this.mesh.material.opacity = 0.3 + 0.22 * Math.sin(time * 4); }
+}
 
 /** 置く前の半透明プレビュー。足元の光る枠は、緑が置けるマス、赤が置けないマス・消えるマス、青が守られるマス。 */
 export class PlacementPreview {

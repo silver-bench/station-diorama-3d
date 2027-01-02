@@ -7,16 +7,17 @@
     { "id": "rail_tobu", "name": "とうぶの せんろ", "short": "とうぶせん", "size": [4, 3], "behavior": "rail", "drag": "line", "cost": 10, "yOffset": -1, "floors": [0], "rotations": [0, 1], "model": null },
     { "id": "rail_lrt", "name": "LRTの せんろ", "short": "LRT（ライトライン）", "size": [4, 3], "behavior": "rail", "drag": "line", "cost": 60, "yOffset": -1, "floors": [0], "rotations": [0, 1], "unlock": 2, "track": "tram", "model": null },
     { "id": "rail_shinkansen", "name": "しんかんせんの せんろ", "short": "しんかんせん", "size": [4, 3], "behavior": "rail", "drag": "line", "cost": 120, "yOffset": -1, "floors": [2], "rotations": [0, 1], "unlock": 3, "track": "slab", "model": null },
-    { "id": "fence_rail", "name": "てすり・さく", "size": [1, 1], "behavior": "decor", "slot": "edge", "drag": "line", "cost": 10, "model": null },
+    { "id": "fence_rail", "shadow": false, "name": "てすり・さく", "size": [1, 1], "behavior": "decor", "slot": "edge", "drag": "line", "cost": 10, "model": null },
     { "id": "stairs_std", "name": "かいだん", "size": [2, 6], "behavior": "vertical", "cost": 100, "link": "stairs", "span": 2, "model": null },
     { "id": "elevator_std", "name": "エレベーター", "size": [2, 2], "behavior": "vertical", "cost": 300, "link": "elevator", "span": "all", "model": null },
-    { "id": "ticket_gate", "name": "じどうかいさつ", "size": [1, 2], "behavior": "gate", "gate": "ticket", "cost": 120, "effect": { "coins": 10 }, "model": null },
-    { "id": "ticket_machine", "name": "けんばいき", "size": [1, 1], "behavior": "shop", "cost": 80, "effect": { "need": "ticket", "coins": 0, "smiles": 0, "time": 1.4 }, "model": null },
+    { "id": "manual_gate", "name": "しゅどう かいさつ", "size": [1, 2], "behavior": "gate", "gate": "ticket", "manual": true, "shadow": false, "cost": 20, "effect": { "coins": 2, "time": 1.4, "rate": 0.6 }, "model": null },
+    { "id": "ticket_gate", "name": "じどうかいさつ", "size": [1, 2], "behavior": "gate", "gate": "ticket", "cost": 120, "effect": { "coins": 2 }, "model": null },
+    { "id": "ticket_machine", "shadow": false, "name": "けんばいき", "size": [1, 1], "behavior": "shop", "cost": 80, "effect": { "need": "ticket", "coins": 0, "smiles": 0, "time": 1.4 }, "model": null },
     { "id": "station_exit", "name": "えきの でいりぐち", "size": [2, 1], "behavior": "gate", "gate": "exit", "cost": 0, "floors": [0, 1], "model": null },
-    { "id": "vending_machine", "name": "じはんき", "size": [1, 1], "behavior": "shop", "cost": 50, "icon": "🥤", "upkeep": 10, "effect": { "need": "thirst", "coins": 20, "smiles": 1, "time": 1.6, "reach": 5 }, "model": null },
+    { "id": "vending_machine", "shadow": false, "name": "じはんき", "size": [1, 1], "behavior": "shop", "cost": 50, "icon": "🥤", "upkeep": 10, "effect": { "need": "thirst", "coins": 20, "smiles": 1, "time": 1.6, "reach": 5 }, "model": null },
     { "id": "kiosk_shop", "name": "ばいてん", "size": [2, 1], "behavior": "shop", "cost": 200, "icon": "🏪", "upkeep": 30, "effect": { "lure": 0.2, "coins": 20, "smiles": 1, "time": 1.8 }, "model": null },
     { "id": "soba_shop", "name": "えきそば", "size": [3, 2], "behavior": "shop", "cost": 250, "icon": "🍜", "upkeep": 50, "effect": { "lure": 0.15, "coins": 30, "smiles": 1, "time": 4 }, "model": null },
-    { "id": "bench_std", "name": "ベンチ", "size": [2, 1], "behavior": "rest", "cost": 30, "effect": { "need": "rest", "coins": 0, "smiles": 1, "time": 5 }, "model": null },
-    { "id": "station_sign", "name": "えきめいひょう", "size": [1, 1], "behavior": "decor", "cost": 20, "model": null }
+    { "id": "bench_std", "shadow": false, "name": "ベンチ", "size": [2, 1], "behavior": "rest", "cost": 30, "effect": { "need": "rest", "coins": 0, "smiles": 1, "time": 5 }, "model": null },
+    { "id": "station_sign", "shadow": false, "name": "えきめいひょう", "size": [1, 1], "behavior": "decor", "cost": 20, "model": null }
   ]
 }

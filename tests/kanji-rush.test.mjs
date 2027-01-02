@@ -78,6 +78,7 @@ test("ラッシュ：電車がついたときに 1日 2〜3回。放っておけ
 
 test("ラッシュ：時計か人数→お金か仕入れ→漢字の3問。3問できたときだけ +60コイン・笑顔+5", () => {
   const s = setup();
+  s.sim.settings.setSubject("math");
   untilOffer(s);
   const { rush } = s.sim, { progress } = s, before = [progress.coins, progress.smiles];
   const kinds = [];
@@ -87,6 +88,7 @@ test("ラッシュ：時計か人数→お金か仕入れ→漢字の3問。3問
     assert.deepEqual([q.no, q.total], [no, 3]);
     assert.equal(rush.answer(-1).ok, false);
     assert.deepEqual(rush.open(), q, "まちがえても同じ問題");
+    s.sim.rush.offer.missed = false; // 減額は tests/study-tutorial.test.mjs で調べる
     assert.deepEqual([progress.coins, progress.smiles], before);
     const r = rush.answer(q.quest.answer);
     assert.deepEqual([r.ok, r.done], [true, no === 3]);

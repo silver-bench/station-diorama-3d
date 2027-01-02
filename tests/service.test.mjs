@@ -154,7 +154,8 @@ test("正解すると、えがおとコインがもらえて、お客さんは�
     assert.deepEqual({ coins: g.progress.coins, smiles: g.progress.smiles }, before);
     if (kind !== "access") assert.equal(service.open(p), q, "やり直しても同じ問題");
     const r = service.answer(p, service.open(p).answer);
-    assert.ok(r.ok && r.coins >= 20 && r.coins <= 25);
+    // 3択は、まちがえたあとの正解が半分になる
+    assert.ok(r.ok && r.reduced === (q.input === "choice") && (r.reduced ? r.coins >= 10 && r.coins <= 15 : r.coins >= 20 && r.coins <= 25), `${kind} ${r.coins}`);
     assert.deepEqual([g.progress.coins - before.coins, g.progress.smiles - before.smiles], [r.coins, CONFIG.service.smiles]);
     assert.deepEqual([g.progress.helped[kind], g.progress.helpedTotal[kind], p.quest], [1, 1, null]);
     assert.notEqual(p.state, "ask");

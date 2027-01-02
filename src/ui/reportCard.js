@@ -12,7 +12,7 @@ function shopList(shops, catalog) {
     const name = `${part?.icon ?? "🏪"} ${part?.name ?? "おみせ"}${s.no ? ` ${s.no}` : ""}`;
     return el("li", { className: s.profit < 0 ? "red" : "" },
       el("b", {}, name, ...(levels.size > 1 ? [el("small", { textContent: ` ${s.floor + 1}F` })] : [])),
-      el("span", {}, `うりあげ ${s.sales} − じゅんびひ ${s.upkeep} ＝ `, el("strong", { textContent: signed(s.profit) })));
+      el("span", {}, `うりあげ ${s.sales} − おみせの おかね ${s.upkeep} ＝ `, el("strong", { textContent: signed(s.profit) })));
   });
   const total = shops.reduce((sum, s) => sum + s.profit, 0);
   return [el("ul", { className: "shops" }, ...rows), ...(shops.length > 1 ? [el("p", { className: "total" }, "ぜんぶの もうけ ", el("strong", { className: total < 0 ? "red" : "", textContent: `${signed(total)}🪙` }))] : [])];

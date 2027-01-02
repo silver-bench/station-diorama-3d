@@ -99,6 +99,18 @@ export function personLook(type, look) {
   return { shape, colors: ROLES.map((r) => new THREE.Color(c[r]).toArray()) };
 }
 
+/** 足もとの丸い影。人の影を太陽から描くより軽く、全員分を1回で描ける。 */
+function blobShadows(max) {
+  const geometry = new THREE.CircleGeometry(0.34, 16).rotateX(-Math.PI / 2).translate(0, 0.025, 0);
+  const material = new THREE.MeshBasicMaterial({ color: "#1c2a33", transparent: true, opacity: 0.26, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const m = new THREE.InstancedMesh(geometry, material, max);
+  m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  m.frustumCulled = false;
+  return m;
+}
+
+const BLOB = new THREE.Matrix4(), AT = new THREE.Vector3(), TURN = new THREE.Quaternion(), SIZE = new THREE.Vector3();
+
 /** お客さん全員の表示。毎フレーム begin → add（1人ずつ）→ end と呼ぶ。 */
 export class Crowd {
   constructor(parent, max) {
@@ -113,16 +125,20 @@ export class Crowd {
       });
       const m = new THREE.InstancedMesh(geometry, material, max);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      m.castShadow = true;
       m.frustumCulled = false; // 毎フレーム動くので、範囲の計算はしない
       m.userData.colors = colors;
       parent.add(m);
       return [name, m];
     }));
     this.max = max;
+    this.shadows = blobShadows(max);
+    parent.add(this.shadows);
   }
 
-  begin() { for (const m of Object.values(this.meshes)) m.count = 0; }
+  begin() {
+    for (const m of Object.values(this.meshes)) m.count = 0;
+    this.shadows.count = 0;
+  }
 
   add({ shape, colors }, matrix) {
     const m = this.meshes[shape];
@@ -130,9 +146,16 @@ export class Crowd {
     m.setMatrixAt(m.count, matrix);
     m.userData.colors.forEach((a, i) => a.set(colors[i], m.count * 3));
     m.count++;
+    // 影は、傾きをつけずに 足もとに置く。
+    const s = this.shadows;
+    if (s.count >= this.max) return;
+    matrix.decompose(AT, TURN, SIZE);
+    s.setMatrixAt(s.count++, BLOB.makeScale(SIZE.x, 1, SIZE.z).setPosition(AT));
   }
 
   end() {
+    this.shadows.visible = this.shadows.count > 0;
+    this.shadows.instanceMatrix.needsUpdate = true;
     for (const m of Object.values(this.meshes)) {
       m.visible = m.count > 0;
       m.instanceMatrix.needsUpdate = true;

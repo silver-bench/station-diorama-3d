@@ -368,4 +368,48 @@ body.night, html:has(body.night) { background: #25386b; }
 @media (max-width: 359px) { #status { grid-template-columns: 1fr; } #dayLine { display: none; } .numbers { gap: 6px; } }
 /* 横向きのスマホは上に余裕があるので、師匠をステータスのすぐ下に出す */
 @media (max-height: 480px) and (min-width: 481px) { #left { max-width: 45vw; } #master { margin-top: 8px; } }
+/* 下の ずかん・ながめる・でんしゃ */
+#quick { display: flex; gap: 8px; justify-content: center; }
+
+/* チュートリアル：駅長の枠。上のほかの部品はかくして、案内を目立たせる */
+#coach { position: absolute; z-index: 1; left: max(var(--pad), env(safe-area-inset-left)); right: max(var(--pad), env(safe-area-inset-right)); top: calc(max(var(--pad), env(safe-area-inset-top)) + var(--news) + 56px); margin: 0 auto; max-width: 640px; display: flex; gap: 10px; align-items: flex-start; pointer-events: none; }
+#coach .talkbox { flex: 1; min-width: 0; background: #fffbe6; border: 3px solid var(--yellow); border-radius: 4px 18px 18px 18px; padding: 8px 12px 10px; box-shadow: var(--shadow); pointer-events: auto; }
+#coach .head { display: flex; gap: 10px; align-items: center; font-size: 14px; color: var(--sub); }
+#coachStep { padding: 1px 10px; border-radius: 10px; background: var(--green); color: #fff; font-size: 15px; }
+#coachCoins { margin-left: auto; color: var(--ink); font-size: 16px; }
+#coachText { margin: 5px 0 8px; font-size: 17px; line-height: 1.55; word-break: keep-all; overflow-wrap: anywhere; }
+#coach .acts { display: flex; gap: 8px; justify-content: flex-end; }
+#coach .acts button { min-height: 44px; padding: 0 16px; border-radius: 22px; font-size: 16px; }
+#coachNext { background: var(--green); color: #fff; box-shadow: 0 4px 0 #0b5a34; }
+#coachSkip { background: #e6edf1; color: var(--sub); margin-right: auto; }
+body.tutorial #status, body.tutorial #master, body.tutorial #floors, body.tutorial #dailyBtn, body.tutorial #eyeBtn, body.tutorial #quick, body.tutorial #groups { display: none; }
+.guide { outline: 5px solid var(--orange); outline-offset: 2px; animation: guide 1s infinite; }
+@keyframes guide { 50% { outline-color: var(--yellow); outline-offset: 5px; } }
+
+/* 国語の問題（問題パック） */
+.studyArt { font-size: 84px; line-height: 1.15; margin-bottom: 10px; }
+.sentence { margin: 0 0 14px; padding: 12px 10px; border-radius: 14px; background: #eef5f8; font-size: 23px; line-height: 1.7; }
+.sentence .blank { display: inline-block; min-width: 2.2em; margin: 0 4px; border: 3px dashed var(--orange); border-radius: 10px; background: #fff; color: var(--orange); }
+.notice { margin: 0 0 14px; padding: 10px 14px; border-radius: 14px; border: 3px solid #c99f62; background: #fff8ea; text-align: left; font-size: 19px; line-height: 1.7; }
+.notice > b { font-size: 15px; color: #8a5a20; } .notice p { margin: 2px 0 0; } .notice .ask { margin-top: 8px; padding-top: 8px; border-top: 2px dashed #c99f62; color: var(--blue); }
+.options.words { flex-direction: column; } .options.words button { flex: none; width: 100%; font-size: 24px; }
+#card .retry { margin: -10px 0 16px; font-size: 15px; color: var(--sub); }
+#card h2 .parent, .levelInfo .parent { display: inline-block; padding: 1px 8px; border-radius: 10px; background: #fde6d2; color: #8a3d00; font-size: 13px; vertical-align: middle; white-space: nowrap; }
+.levels button i { display: block; font-size: 13px; line-height: 1; }
+.subjects { display: grid; gap: 10px; margin-bottom: 16px; }
+.subjects button { display: grid; grid-template-columns: 44px 1fr; align-items: center; column-gap: 8px; padding: 10px 14px; border-radius: 16px; border: 4px solid transparent; background: #eef5f8; text-align: left; }
+.subjects i { grid-row: 1 / 3; font-size: 30px; } .subjects b { font-size: 20px; } #card .subjects small { font-size: 13px; }
+.subjects button[aria-pressed="true"] { border-color: var(--green); background: var(--green-soft); }
+
+@media (max-width: 480px), (max-height: 480px) {
+  #masterText { max-width: min(62vw, 420px); }
+  #quick { gap: 6px; } #quick .pill { min-height: 38px; }
+  #coach { top: calc(max(var(--pad), env(safe-area-inset-top)) + var(--news) + 52px); gap: 6px; }
+  #coach .talkbox { padding: 5px 9px 7px; border-width: 2px; }
+  #coach .head { font-size: 11px; } #coachStep { font-size: 12px; } #coachCoins { font-size: 13px; }
+  #coachText { font-size: 13px; line-height: 1.5; margin: 3px 0 5px; }
+  #coach .acts button { min-height: 36px; font-size: 13px; padding: 0 12px; }
+  .studyArt { font-size: 60px; } .sentence { font-size: 19px; } .notice { font-size: 16px; } .options.words button { font-size: 20px; min-height: 50px; }
+}
+@media (max-height: 480px) and (min-width: 481px) { #coach { right: auto; max-width: 48vw; top: max(var(--pad), env(safe-area-inset-top)); } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }

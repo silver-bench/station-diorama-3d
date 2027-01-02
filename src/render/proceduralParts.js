@@ -96,6 +96,28 @@ const PARTS = {
     }
   },
 
+  // しゅどう かいさつ：木の らっちと 金ぞくの手すり。よこに 駅員さんが立つ。まん中は通れる
+  manual_gate(b) {
+    const wood = mat(C.wood), dark = mat("#6e4526"), brass = mat("#d9a93a"), steel = mat(C.steel);
+    for (const s of [-1, 1]) {
+      const x = s * 0.42;
+      for (const z of [-0.8, 0, 0.8]) b.box(wood, 0.13, 0.86, 0.13, x, 0, z).box(brass, 0.15, 0.06, 0.15, x, 0.86, z);
+      b.box(wood, 0.08, 0.1, 1.6, x, 0.68, 0).box(wood, 0.06, 0.1, 1.6, x, 0.34, 0);
+      b.bar(steel, 0.028, [x, 0.98, -0.8], [x, 0.98, 0.8]);
+    }
+    // 金ぞくの らっち（開いた形）
+    b.bar(steel, 0.03, [0.36, 0.72, 0.8], [0.3, 0.72, 0.4]).box(brass, 0.07, 0.1, 0.07, 0.3, 0.67, 0.4);
+    // 駅員さん
+    const x = -0.42, z = 0.42;
+    b.box(mat("#2b3a55"), 0.17, 0.46, 0.13, x, 0, z).box(mat("#33508a"), 0.22, 0.5, 0.17, x, 0.86, z);
+    b.box(brass, 0.04, 0.04, 0.01, x + 0.04, 1.18, z + 0.09);
+    b.add(mat("#f6c79d"), new THREE.SphereGeometry(0.15, 12, 9), x, 1.52, z);
+    b.cyl(mat("#23365e"), 0.16, 0.1, x, 1.61, z, 12).box(dark, 0.2, 0.025, 0.11, x, 1.61, z + 0.15);
+    for (const s of [-1, 1]) b.add(mat("#2a2320"), new THREE.SphereGeometry(0.018, 6, 5), x + s * 0.05, 1.52, z + 0.142);
+    const sign = textMat("manual", 256, 80, "#7a4a28", "#fff6df", "かいさつ", 54);
+    b.box(dark, 0.08, 1.75, 0.08, 0.44, 0, -0.86).panel(sign, 0.6, 0.2, 0.22, 1.72, -0.84).panel(sign, 0.6, 0.2, 0.22, 1.72, -0.88, Math.PI);
+  },
+
   ticket_machine(b) {
     b.box(mat(C.green), 0.9, 1.75, 0.6, 0, 0, -0.12).box(mat(C.dark), 0.92, 0.1, 0.62, 0, 0, -0.12);
     b.panel(textMat("kippu", 256, 72, "#0c6b3e", "#fff", "きっぷ", 52), 0.84, 0.24, 0, 1.58, 0.185);

@@ -3,6 +3,8 @@ import { COINS, COLORS, SHAPES, THINGS } from "../core/sim/quests.js";
 import { el, svg } from "./dom.js";
 import { QUESTS } from "./texts.js";
 
+/** このレベルからは、おうちの人と いっしょに。 */
+export const PARENT_FROM = 6;
 const FACES = { normal: "🧑", elder: "👵", wheel: "🧑‍🦽" };
 const PAINT = { red: "#e8453c", blue: "#2f86e0", yellow: "#ffd02e", white: "#ffffff" };
 const LINE = { stroke: "#24323c", "stroke-width": 4, "stroke-linejoin": "round", "stroke-linecap": "round" };
@@ -72,7 +74,18 @@ function carRow({ per, cars }) {
   return el("div", { className: "cars" }, ...Array.from({ length: cars }, (_, i) => el("div", {}, el("small", { textContent: `${i + 1}りょうめ` }), el("span", { textContent: "🧍".repeat(per) }))));
 }
 
+/** 問題パックの3つのひな形。絵 / 穴のある文 / 短いおしらせ。 */
+function studyPicture(quest) {
+  if (quest.art) return el("div", { className: "studyArt", textContent: quest.art });
+  if (quest.sentence) {
+    const [before, after] = quest.sentence.split("［ ］");
+    return el("p", { className: "sentence" }, before, el("span", { className: "blank", textContent: "？" }), after);
+  }
+  return el("div", { className: "notice" }, el("b", { textContent: "📢 おしらせ" }), ...quest.lines.map((line) => el("p", { textContent: line })), el("p", { className: "ask", textContent: quest.question }));
+}
+
 function picture(quest) {
+  if (quest.kind === "study") return studyPicture(quest);
   if (quest.clock) return clockFace(quest.clock);
   if (quest.people) return crowd(quest.people);
   if (quest.goods) return goods(quest.goods);
@@ -90,7 +103,7 @@ function optionLabel(quest, option) {
  * まちがえたら、師匠のヒントを出してそのままやり直せる。
  */
 export function questBody(quest, type, { answer, solved, talk }) {
-  const meta = QUESTS[quest.kind];
+  const meta = quest.kind === "study" ? quest : QUESTS[quest.kind];
   const hint = el("div", { className: "hint", hidden: true });
   hint.setAttribute("role", "status");
   const tryAnswer = (value) => {
@@ -100,14 +113,15 @@ export function questBody(quest, type, { answer, solved, talk }) {
     hint.hidden = false;
     hint.scrollIntoView({ block: "nearest" });
   };
-  const head = [el("h2", {}, `${meta.icon} ${meta.title} `, el("small", { className: "lv", textContent: `Lv.${quest.level}` })), talk(quest.text, FACES[type] ?? FACES.normal)];
+  const head = [el("h2", {}, `${meta.icon} ${meta.title} `, el("small", { className: "lv", textContent: `Lv.${quest.level}` }),
+    ...(quest.level >= PARENT_FROM ? [" ", el("small", { className: "parent", textContent: "👪 おうちの人と" })] : [])), talk(quest.text, FACES[type] ?? FACES.normal)];
   const pic = picture(quest);
   if (pic) head.push(pic);
   return [...head, quest.input === "coins" ? coinTray(tryAnswer) : optionList(quest, tryAnswer), hint];
 }
 
 function optionList(quest, tryAnswer) {
-  const list = el("div", { className: `options${quest.sign ? " signs" : ""}${quest.items ? " items" : ""}` }, ...quest.options.map((option, i) => {
+  const list = el("div", { className: `options${quest.sign ? " signs" : ""}${quest.items ? " items" : ""}${quest.kind === "study" ? " words" : ""}` }, ...quest.options.map((option, i) => {
     const b = el("button", { type: "button" }, optionLabel(quest, option));
     b.dataset.option = i;
     b.onclick = () => {

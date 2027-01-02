@@ -50,8 +50,17 @@ export const CONFIG = {
   /** むずかしさ（Lv.1〜levels）。1問のコインは、Lv.1 の額から Lv.10 の額まで、5コイン単位で少しずつ増える。 */
   quest: {
     levels: 10,
-    coins: { clock: [25, 80], change: [25, 80], kanji: [20, 70], count: [25, 80], lost: [20, 70], access: [20, 70], stock: [25, 80], family: [25, 80], seats: [25, 80] },
+    coins: { study: [20, 70], clock: [25, 80], change: [25, 80], kanji: [20, 70], count: [25, 80], lost: [20, 70], access: [20, 70], stock: [25, 80], family: [25, 80], seats: [25, 80] },
   },
+
+  /**
+   * 「べんきょうの しかた」ごとの教科の割合（国語 / 算数 / どちらでもない おしごと）。rushMath は こくごメインの、
+   * balanceMath は バランスの、ラッシュの3問目が算数になる割合。
+   */
+  study: { weights: { kokugo: { kokugo: 15, math: 4, life: 1 }, balance: { kokugo: 9, math: 9, life: 2 }, math: { kokugo: 4, math: 15, life: 1 } }, rushMath: 0.3, balanceMath: 0.5 },
+
+  /** チュートリアル。reward は完了のごほうび、edges は「ホームの はし」の必要な数、boarders は はじめての電車に乗る人数、trainWait は電車が来るまでの秒数。 */
+  tutorial: { reward: 200, edges: 6, boarders: 4, trainWait: 12 },
 
   /** 接客イベント。waitFor 秒たつと、お客さんはあきらめずに、そのまま歩き出す。 */
   service: {
