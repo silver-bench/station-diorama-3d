@@ -39,7 +39,7 @@ test("1回の操作で置かれ、コインが減る。計画だけでは何も�
   const [pl] = builder.place(p);
   assert.equal(map.objectAt(0, 3, 7), pl);
   assert.equal(pl.rot, 1);
-  assert.equal(progress.coins, before.coins - 30);
+  assert.equal(progress.coins, before.coins - 120);
 });
 
 test("置けないときは理由が出て、何も変わらない", () => {
@@ -227,7 +227,8 @@ test("1列：さくは列に沿う向きにそろう。床のないマスはと�
 // ---- もどす ----
 
 test("もどす：1個でも一括でも、1回で元に戻る。コインも戻る", () => {
-  const { builder, put, drag, state, map } = game();
+  const { builder, put, drag, state, map, progress } = game();
+  progress.adjustCoins(1000);
   assert.equal(builder.undo(), null);
   const states = [state()];
   const placeRail = () => { builder.place(drag("rail_straight", [22, 8], [22, 11])); states.push(state()); return [...map.placements.values()].at(-1); };
@@ -257,6 +258,38 @@ test("もどす：けしたものも戻り、そのあと置いたところま�
   assert.equal(map.placements.get(pl.id), pl);
   builder.undo();
   assert.deepEqual(state(), start);
+});
+
+test("値上げの前から あったパーツは、消しても もとの値段で置き直せる。コインは増えない", () => {
+  const { builder, plan, put, map, progress, drag } = game();
+  const coins = progress.coins, sign = [...map.placements.values()].find((p) => p.part === "station_sign");
+  assert.equal(sign.paid, 0);
+  builder.erase(sign);
+  assert.deepEqual([progress.coins, plan("station_sign", sign.x, sign.z).cost, progress.credits.station_sign], [coins, 0, [0]]);
+  const [again] = put("station_sign", sign.x, sign.z);
+  assert.deepEqual([progress.coins, again.paid, plan("station_sign", 3, 7).cost], [coins, 0, 100], "2つめからは、いまの値段");
+  // 古い値段（30）で買ったベンチ。2つ分の値段のうち、1つだけが安い
+  const old = map.add("bench_std", 0, 3, 7, 0, 30);
+  builder.erase(old);
+  assert.equal(progress.coins, coins + 30);
+  assert.deepEqual([builder.price(catalog.get("bench_std"), 1), builder.price(catalog.get("bench_std"), 2)], [30, 150]);
+  // もどすと、安く置ける分も もとにもどる（消す→もどす をくり返しても、ふえない）
+  builder.undo();
+  assert.deepEqual([progress.coins, progress.credits.bench_std ?? []], [coins, []]);
+  builder.erase(map.objectAt(0, 3, 7));
+  // セーブにも残る。こわれた値は捨てる
+  const copy = new Progress(CONFIG, new EventBus());
+  copy.load(JSON.parse(JSON.stringify(progress.serialize())));
+  assert.deepEqual(copy.credits.bench_std, [30]);
+  copy.load({ credits: { bench_std: [-5, "x", 20, null], rail_jr: 3 } });
+  assert.deepEqual(copy.credits, { bench_std: [20] });
+  copy.load({ credits: "こわれた" });
+  assert.deepEqual(copy.credits, {});
+  // 線路は1マスずつ数える。いまの値段で買ったものは おぼえない
+  builder.place(drag("rail_straight", [0, 12], [7, 12]));
+  const rail = [...map.placements.values()].at(-1);
+  builder.erase(rail);
+  assert.ok(builder.price(catalog.get("rail_jr"), 4) <= 10);
 });
 
 test("もどす：電車が走っている線路でも戻せて、駅は動きつづける", () => {
@@ -343,7 +376,8 @@ test("短い線路をつないで端から端までそろえると、電車が�
 });
 
 test("電車が入線・停車・発車している間も、パーツを置ける", () => {
-  const { put, sim, run } = game();
+  const { put, sim, run, progress } = game();
+  progress.adjustCoins(1000);
   const seen = new Set();
   const spots = { arriving: 2, stopped: 3, departing: 5 };
   for (let i = 0; i < 600 && seen.size < 3; i++) {

@@ -1,4 +1,5 @@
 const HISTORY_MAX = 50;
+const CREDIT_MAX = 400; // 1種類につき おぼえておく数
 /** この数以上を まとめて消すときは、確認する。 */
 export const CONFIRM_FROM = 4;
 
@@ -17,8 +18,27 @@ export class Builder {
     this.allowed = null;
   }
 
-  /** 長さ n マスの線路（線路以外は n 個）の値段。線路は 1 本分の値段を長さで割り、切り上げる。 */
-  price(part, n) { return part.behavior === "rail" ? Math.ceil((part.cost * n) / part.size[0]) : part.cost * n; }
+  /** 1 個（線路は長さ 1 マス）の値段。 */
+  unitPrice(part) { return part.behavior === "rail" ? part.cost / part.size[0] : part.cost; }
+
+  /**
+   * 長さ n マスの線路（線路以外は n 個）の値段。線路は 1 本分の値段を長さで割り、切り上げる。
+   * 前に安く手に入れて消したパーツがあれば、その数だけは、そのときの値段で置ける（progress.credits）。
+   */
+  price(part, n) {
+    const kept = (this.progress.credits[part.id] ?? []).slice(0, n);
+    return Math.max(0, Math.ceil(kept.reduce((a, b) => a + b, 0) + this.unitPrice(part) * (n - kept.length) - 1e-6));
+  }
+
+  /** 消したパーツを、もとの値段で置き直せるように おぼえる。いまの値段で買ったものは、全額もどるので おぼえない。 */
+  keepCredit(removed) {
+    if (this.progress.testMode) return;
+    const { credits } = this.progress;
+    for (const pl of removed) {
+      const part = this.map.catalog.get(pl.part), units = part.behavior === "rail" ? pl.len ?? part.size[0] : 1, paid = pl.paid / units;
+      if (paid < this.unitPrice(part) - 1e-6) credits[part.id] = [...(credits[part.id] ?? []), ...Array(units).fill(paid)].sort((a, b) => a - b).slice(0, CREDIT_MAX);
+    }
+  }
 
   /** まだ昇進していなくて使えないとき、その理由。使えるなら null。 */
   lockOf(part, floor) {
@@ -158,9 +178,15 @@ export class Builder {
   eraseAll(plan) { if (plan.ok) this.apply(plan.targets, [], plan.refund); }
 
   apply(removed, items, coins) {
+    const credits = structuredClone(this.progress.credits);
+    for (const { part, len } of items) {
+      const def = this.map.catalog.get(part), list = this.progress.credits[def.id];
+      if (list && !this.progress.testMode) this.progress.credits[def.id] = list.slice(def.behavior === "rail" ? len ?? def.size[0] : 1);
+    }
+    this.keepCredit(removed);
     const added = this.map.change(removed, items);
     // 検証モードではコインが減らないので、もどすときにも増やさない。
-    this.history.push({ added, removed, coins: this.progress.testMode ? Math.max(0, coins) : coins });
+    this.history.push({ added, removed, credits, coins: this.progress.testMode ? Math.max(0, coins) : coins });
     if (this.history.length > HISTORY_MAX) this.history.shift();
     this.progress.adjustCoins(coins);
     return added;
@@ -176,6 +202,7 @@ export class Builder {
     const last = this.history.pop();
     if (!last) return null;
     this.map.change(last.added, last.removed);
+    this.progress.credits = last.credits;
     this.progress.adjustCoins(-last.coins);
     return last;
   }

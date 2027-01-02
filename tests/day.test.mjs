@@ -45,14 +45,14 @@ test("夜間工事：手持ちコインの分だけ置けて、消すことも�
   const g = setup({ autoDay: false });
   g.progress.skipToNight();
   g.sim.closeDay();
-  g.progress.adjustCoins(70 - g.progress.coins);
+  g.progress.adjustCoins(320 - g.progress.coins);
   const b = new Builder(g);
   assert.equal(b.place(b.single("vending_machine", 0, 5, 8, 0)).length, 1);
   g.sim.mapChanged();
   assert.equal(g.progress.coins, 20);
   assert.equal(b.single("bench_std", 0, 2, 8, 0).reason, "noCoins");
   b.erase(g.map.objectAt(0, 5, 8));
-  assert.equal(g.progress.coins, 70);
+  assert.equal(g.progress.coins, 320);
   b.undo();
   assert.equal(g.progress.coins, 20);
   g.run(5);

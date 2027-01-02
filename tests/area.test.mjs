@@ -28,9 +28,9 @@ test("四角の中の床・物・てすりがまとめて消え、1回のもど�
   assert.deepEqual(state(), before, "計画だけでは変わらない");
   assert.equal(p.cells.length, 20);
   assert.deepEqual(p.targets.map((t) => t.part).sort().filter((v, i, a) => a.indexOf(v) === i), ["bench_std", "fence_rail", "floor_normal", "station_sign"]);
-  assert.equal(p.refund, 30);
+  assert.equal(p.refund, 120);
   builder.eraseAll(p);
-  assert.equal(progress.coins, before.coins + 30);
+  assert.equal(progress.coins, before.coins + 120);
   for (let z = 6; z <= 9; z++) for (let x = 3; x <= 7; x++) assert.equal(map.floorAt(0, x, z) ?? map.objectAt(0, x, z), null);
   builder.undo();
   assert.deepEqual(state(), before);

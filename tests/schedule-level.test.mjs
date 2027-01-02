@@ -290,25 +290,26 @@ test("かんじ：Lv.1 では、かんたんな字から出る。レベルの外
 
 // ---- 価格 ----
 
-test("価格：基本は 10〜20、設備は 80〜150、お店と大型設備は 200〜350、LRT 60、新幹線 120", () => {
+test("価格：はじめの駅に いるものは 20まで。設備と店は しっかり高い。上の階級の線路は もっと高い", () => {
   const cost = (id) => catalog.get(id).cost, within = (ids, lo, hi) => ids.forEach((id) => assert.ok(cost(id) >= lo && cost(id) <= hi, `${id} ${cost(id)}`));
-  within(["platform_edge", "fence_rail", "rail_jr", "rail_tobu"], 10, 20);
-  within(["stairs_std", "ticket_gate", "ticket_machine"], 80, 150);
-  within(["kiosk_shop", "soba_shop", "elevator_std"], 200, 350);
-  assert.deepEqual([cost("rail_lrt"), cost("rail_shinkansen")], [60, 120]);
+  within(["floor_normal", "station_exit", "platform_edge", "fence_rail", "rail_jr", "manual_gate"], 0, 20);
+  within(["station_sign", "bench_std"], 100, 120);
+  within(["stairs_std", "ticket_gate", "ticket_machine", "vending_machine"], 250, 500);
+  within(["kiosk_shop", "soba_shop", "elevator_std"], 800, 1200);
+  assert.deepEqual([cost("rail_tobu"), cost("rail_lrt"), cost("rail_shinkansen")], [40, 200, 400]);
 });
 
 test("買うと新しい価格が引かれ、消しても「もどす」でも同じだけ返る", () => {
   const g = setup({ autoDay: false }), b = new Builder(g);
-  g.progress.adjustCoins(500 - g.progress.coins);
+  g.progress.adjustCoins(1000 - g.progress.coins);
   assert.equal(b.place(b.single("kiosk_shop", 0, 4, 7, 2)).length, 1);
-  assert.equal(g.progress.coins, 300);
+  assert.equal(g.progress.coins, 200);
   b.erase(g.map.objectAt(0, 4, 7));
-  assert.equal(g.progress.coins, 500);
+  assert.equal(g.progress.coins, 1000);
   b.undo();
-  assert.equal(g.progress.coins, 300);
+  assert.equal(g.progress.coins, 200);
   b.undo();
-  assert.equal(g.progress.coins, 500);
+  assert.equal(g.progress.coins, 1000);
   g.progress.adjustCoins(-301);
   assert.equal(b.single("kiosk_shop", 0, 4, 7, 2).reason, "noCoins");
 });

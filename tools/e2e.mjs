@@ -197,7 +197,7 @@ async function buildFlow(page, options, result) {
   await shot(page, `${name}-8-placed`);
   let s = await stateOf(page);
   const bench = await page.evaluate(() => [...window.game.map.placements.values()].at(-1));
-  check(`${name}: 1回のタップで、回した向きのまま置かれる`, s.count === start.count + 1 && s.coins === start.coins - 30 && bench.part === "bench_std" && bench.rot === 1, JSON.stringify(bench));
+  check(`${name}: 1回のタップで、回した向きのまま置かれる`, s.count === start.count + 1 && s.coins === start.coins - 120 && bench.part === "bench_std" && bench.rot === 1, JSON.stringify(bench));
   check(`${name}: 置けたらトーストが出て、プレビューは消える`, s.toast.includes("おいたよ") && !s.preview, s.toast);
   result.layout.push(...(await layoutProblems(page)));
   const one = s;
@@ -1185,6 +1185,7 @@ async function dayFlow(page, options, result) {
   await shot(page, `${name}-20-night`);
   result.night = await measure(page, 2);
   result.layout.push(...(await layoutProblems(page)));
+  await page.evaluate(() => window.game.progress.adjustCoins(200)); // ベンチを買えるように
   c = await coins();
   await press(page, options, '#modes [data-mode="place"]');
   await press(page, options, '#cards .part:has-text("ベンチ")');
@@ -1192,7 +1193,7 @@ async function dayFlow(page, options, result) {
   await shot(page, `${name}-21-night-place`);
   result.layout.push(...(await layoutProblems(page)));
   const s = await stateOf(page);
-  check(`${name}: 夜も置けて、電車も収入もない`, s.coins === c - 30 && !s.busy && (await page.evaluate(() => window.game.sim.passengers.list.length)) === 0, JSON.stringify([c, s.coins, s.toast]));
+  check(`${name}: 夜も置けて、電車も収入もない`, s.coins === c - 120 && !s.busy && (await page.evaluate(() => window.game.sim.passengers.list.length)) === 0, JSON.stringify([c, s.coins, s.toast]));
   await press(page, options, '#modes [data-mode="look"]');
   await page.evaluate(() => { const g = window.game; g.home(); g.setView(1); });
   await page.waitForTimeout(300);

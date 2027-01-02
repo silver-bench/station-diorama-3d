@@ -25,6 +25,7 @@ test("4系統の線路：幅3マス。階と解禁の階級が決まっている
   assert.deepEqual(catalog.rails.map((p) => p.id), LINES);
   for (const p of catalog.rails) assert.deepEqual([p.size, p.yOffset], [[4, 3], -1]);
   const { map, progress } = setup();
+  progress.adjustCoins(1000);
   const reason = (id, f) => new Builder({ map, progress }).single(id, f, 0, 10, 0).reason;
   assert.deepEqual([reason("rail_lrt", 0), reason("rail_shinkansen", 2), reason("rail_jr", 0), reason("floor_normal", 2)], ["lockedPart", "lockedPart", null, "lockedFloor"]);
   progress.addSmiles(50);

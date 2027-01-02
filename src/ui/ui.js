@@ -99,8 +99,10 @@ export class UI {
   }
 
   /** まだ使えないパーツと階に、かぎをつける。canUse は、解禁の階級の番号を受け取る関数。openTop は、開いているいちばん上の階。 */
-  setLocks(canUse, openTop) {
-    for (const { b, cost, part } of this.parts.values()) {
+  /** priceOf は、いま 1 個置くときの値段（前に消したものを置き直すときは、安くなる）。 */
+  setLocks(canUse, openTop, priceOf) {
+    for (const entry of this.parts.values()) {
+      const { b, part } = entry, cost = (entry.cost = priceOf(part));
       const locked = !canUse(part.unlock);
       b.classList.toggle("locked", locked);
       const high = !locked && (part.span ?? 1) - 1 > openTop; // 上の階まで つづくパーツ（かいだん など）は、その階が使えるようになってから

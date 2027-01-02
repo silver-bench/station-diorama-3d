@@ -22,9 +22,9 @@ const PACKS = read("../data/study_packs/index.json").packs;
 
 // ---- 経済 ----
 
-test("改札は 1回 2コイン。初期の駅の1日の改札収入は、およそ 260コイン", () => {
-  assert.equal(catalog.get("ticket_gate").effect.coins, 2);
-  assert.equal(catalog.get("manual_gate").effect.coins, 2);
+test("改札は 1人 1コイン。初期の駅の1日の改札収入は、およそ 130コイン", () => {
+  assert.equal(catalog.get("ticket_gate").effect.coins, 1);
+  assert.equal(catalog.get("manual_gate").effect.coins, 1);
   let total = 0;
   for (let seed = 1; seed <= 6; seed++) {
     const g = setup({ seed, autoDay: false });
@@ -34,7 +34,7 @@ test("改札は 1回 2コイン。初期の駅の1日の改札収入は、およ
     total += gate;
   }
   const average = total / 6;
-  assert.ok(average > 180 && average < 340, `1日の改札収入 ${average}`);
+  assert.ok(average > 90 && average < 170, `1日の改札収入 ${average}`);
 });
 
 test("3択は、まちがえたあとの正解が半分。1回で正解なら全額", () => {

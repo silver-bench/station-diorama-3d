@@ -437,7 +437,10 @@ class Game {
   }
 
   /** 昇進や検証モードで使えるようになったパーツと階を、ボタンに反映する。 */
-  refreshLocks() { this.ui.setLocks((n) => this.progress.canUse(n), this.map.openTop()); }
+  refreshLocks() {
+    this.ui.setLocks((n) => this.progress.canUse(n), this.map.openTop(), (part) => this.builder.price(part, part.behavior === "rail" ? part.size[0] : 1));
+    this.ui.setProgress(this.progress); // コインが足りるかどうかの色も、そろえる
+  }
 
   /** 師匠のひとこと。同じ助言をくり返しすぎないよう間隔をあける。 */
   async say(event, context = {}, force = false) {
@@ -1033,6 +1036,7 @@ class Game {
     this.sim.mapChanged();
     this.view.rebuild();
     this.ui.setUndo(this.builder.canUndo);
+    this.refreshLocks();
     this.refreshTutorial();
     this.requestSave();
   }

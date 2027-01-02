@@ -8,9 +8,9 @@ const untilNight = (g) => { for (let i = 0; i < 400 && !g.progress.dayDone; i++)
 
 test("値段・じゅんびひ・売上はカタログのとおり", () => {
   const row = (id) => { const p = catalog.get(id); return [p.name, p.cost, p.upkeep, p.effect.coins]; };
-  assert.deepEqual(row("kiosk_shop"), ["ばいてん", 200, 30, 20]);
-  assert.deepEqual(row("soba_shop"), ["えきそば", 250, 50, 30]);
-  assert.deepEqual(row("vending_machine"), ["じはんき", 50, 10, 20]);
+  assert.deepEqual(row("kiosk_shop"), ["ばいてん", 800, 30, 20]);
+  assert.deepEqual(row("soba_shop"), ["えきそば", 1200, 50, 30]);
+  assert.deepEqual(row("vending_machine"), ["じはんき", 300, 10, 20]);
 });
 
 test("うりあげ − じゅんびひ ＝ もうけ。じゅんびひは終電のあとにまとめて引かれる", () => {
