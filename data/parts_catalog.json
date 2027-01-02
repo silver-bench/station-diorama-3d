@@ -18,6 +18,12 @@
     { "id": "kiosk_shop", "name": "ばいてん", "size": [2, 1], "behavior": "shop", "cost": 800, "icon": "🏪", "upkeep": 30, "stock": 10, "effect": { "lure": 0.2, "coins": 20, "smiles": 1, "time": 1.8 }, "model": null },
     { "id": "soba_shop", "name": "えきそば", "size": [3, 2], "behavior": "shop", "cost": 1200, "icon": "🍜", "upkeep": 50, "stock": 8, "effect": { "lure": 0.15, "coins": 30, "smiles": 1, "time": 4 }, "model": null },
     { "id": "bench_std", "shadow": false, "name": "ベンチ", "size": [2, 1], "behavior": "rest", "cost": 120, "effect": { "need": "rest", "coins": 0, "smiles": 1, "time": 5 }, "model": null },
-    { "id": "station_sign", "shadow": false, "name": "えきめいひょう", "size": [1, 1], "behavior": "decor", "cost": 100, "model": null }
+    { "id": "station_sign", "shadow": false, "name": "えきめいひょう", "size": [1, 1], "behavior": "decor", "cost": 100, "model": null },
+    { "id": "flower_bed", "name": "かだん", "size": [2, 1], "cost": 80, "stationRank": 0, "special": true, "group": "special", "behavior": "decor", "floors": [0], "shadow": false, "model": null },
+    { "id": "led_board", "name": "でんこう けいじばん", "size": [2, 1], "cost": 600, "stationRank": 1, "special": true, "group": "special", "behavior": "decor", "floors": [0], "shadow": false, "model": null },
+    { "id": "clock_tower", "name": "おおきな とけいだい", "size": [1, 1], "cost": 1000, "stationRank": 2, "special": true, "group": "special", "behavior": "decor", "floors": [0], "shadow": false, "model": null },
+    { "id": "gyoza_statue", "name": "ぎょうざの ぞう", "size": [2, 2], "cost": 1500, "stationRank": 3, "special": true, "group": "special", "behavior": "decor", "floors": [0], "shadow": false, "model": null },
+    { "id": "fountain", "name": "えきまえの ふんすい", "size": [3, 3], "cost": 2000, "stationRank": 4, "special": true, "group": "special", "behavior": "decor", "floors": [0], "shadow": false, "model": null },
+    { "id": "gold_sign", "name": "きんぴかの えきめいひょう", "size": [2, 1], "cost": 3000, "stationRank": 5, "special": true, "group": "special", "behavior": "decor", "floors": [0], "shadow": false, "model": null }
   ]
 }

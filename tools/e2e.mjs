@@ -1,5 +1,5 @@
 // 5つの画面サイズで実際に遊んで確かめる。 使い方: npm run e2e（全部） / npm run e2e -- iphone-day（下の ALL から選ぶ）
-// 画面は pc・iphone・ipad・fire（Fire HD 10 横）・firev（同 縦）。何もつけなければ配置・削除・音・ひきつぎ、-day は報告・夜・次の日・昇進・広い駅、-new は図鑑・ラッシュ・車両・むずかしさ、-lines は4つの路線・LRTの向き・3F・かんしょう、-tut は更地のチュートリアル・確認ダイアログ・国語の問題、-drill は えきちょうしつ・ドリル・じかんの ボーナス・画質・絵が消えたとき、fps は速さだけを1画面ずつ測る。
+// 画面は pc・iphone・ipad・fire（Fire HD 10 横）・firev（同 縦）。何もつけなければ配置・削除・音・ひきつぎ、-day は報告・夜・次の日・昇進・広い駅、-new は図鑑・ラッシュ・車両・むずかしさ、-lines は4つの路線・LRTの向き・3F・かんしょう、-check は えきチェックと とくべつな かざり、-tut は更地のチュートリアル・確認ダイアログ・国語の問題、-drill は えきちょうしつ・ドリル・じかんの ボーナス・画質・絵が消えたとき、fps は速さだけを1画面ずつ測る。
 // 1つずつ別々に起動すれば、同時に走らせられる（ポートとレポートは分かれる）。ただし FPS は低めに出るので、fps だけは単独で走らせる。
 // ブラウザは PC に入っている Edge を使う（BROWSER_CHANNEL=chrome で変更できる）。
 import { spawn } from "node:child_process";
@@ -7,7 +7,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-const ALL = [...["", "-day", "-new", "-lines", "-tut", "-drill"].flatMap((flow) => ["pc", "iphone", "ipad", "fire", "firev"].map((v) => v + flow)), "common", "fps"];
+const ALL = [...["", "-day", "-new", "-lines", "-tut", "-drill", "-check"].flatMap((flow) => ["pc", "iphone", "ipad", "fire", "firev"].map((v) => v + flow)), "common", "fps"];
 const only = process.argv.slice(2);
 if (only.some((n) => !ALL.includes(n))) throw new Error(`使えるのは ${ALL.join(" / ")}`);
 const wants = (name) => !only.length || only.includes(name);
@@ -970,6 +970,75 @@ async function answerStudy(page, options, q, ok = true) {
   await press(page, options, "#checkOrder");
 }
 
+/** えきチェック：えきちょうしつで採点 → ランクの ごほうびが解放 → 置く → 前の日との差 → レポート → さいしょからでも解放は残る。 */
+async function stationFlow(page, options, result) {
+  const { name } = options;
+  const snap = async (n) => { await page.waitForTimeout(350); await shot(page, `${name}-${n}`); const over = await cardProblems(page); result.layout.push(...over); };
+  const station = () => page.evaluate(() => ({ ...window.game.progress.station }));
+  const lock = (id) => page.evaluate((id) => { const b = window.game.ui.parts.get(id).b; return { secret: b.classList.contains("secret"), text: b.querySelector("span").textContent }; }, id);
+  await hideHud(page, true);
+  await page.evaluate(() => { window.game.dayEnding = true; window.game.progress.adjustCoins(20000); });
+  await press(page, options, '#modes [data-mode="place"]');
+  await press(page, options, '#groups [data-group="special"]');
+  await snap("100-special-locked");
+  check(`${name}: とくべつな かざりは、はじめは影絵`, (await lock("flower_bed")).secret && (await page.locator("#cards .part:visible").count()) === 6);
+  result.layout.push(...(await layoutProblems(page)));
+  await press(page, options, '#cards [data-part="fountain"]');
+  check(`${name}: かぎの理由に、とどくランクの名前が出る`, (await stateOf(page)).toast.includes("おおみやえき クラス"), (await stateOf(page)).toast);
+
+  const openCheck = async () => { await press(page, options, "#master"); await press(page, options, '#card button:has-text("えきチェック")'); await page.waitForSelector("#card .score"); };
+  await press(page, options, "#master");
+  await snap("101-office");
+  await press(page, options, '#card button:has-text("えきチェック")');
+  await page.waitForSelector("#card .score");
+  await snap("102-check");
+  const first = await station(), text = (await page.textContent("#card")).replace(/\s+/g, " ");
+  check(`${name}: えきチェックで、点・ランク・5つの星・ヒント・つぎの ごほうびが出る`, first.score >= 40 && first.best >= 1 && (await page.locator("#card .axes li").count()) === 5 && /てん.*🚉.*⭕.*💡.*あと \d+てんで/.test(text), text);
+  check(`${name}: とどいたランクの かざりが使えるようになる`, text.includes("かだん") && !(await lock("flower_bed")).secret && !(await lock("led_board")).secret && (await lock("gold_sign")).secret);
+  await modalButton(page, options, "よし");
+
+  // 解放された かざりを置く
+  await press(page, options, '#cards [data-part="flower_bed"]');
+  const before = await stateOf(page);
+  await tapCell(page, options, 17, 7);
+  await page.waitForTimeout(900);
+  const placed = await stateOf(page);
+  check(`${name}: かだんを置ける`, placed.count === before.count + 1 && placed.coins === before.coins - 80, placed.toast);
+  await openCheck();
+  const again = await station();
+  check(`${name}: かだんを置くと点が上がり、ごほうびの お祝いは 1回だけ`, again.score > first.score && !(await page.isVisible("#card .gift")), `${first.score} → ${again.score}`);
+  await modalButton(page, options, "よし");
+
+  // つぎの日：前の日との差が出る。終電のレポートにも出る
+  await page.evaluate(() => { const g = window.game; g.progress.nextDay(); g.progress.recordStation(0, 0); g.progress.station.before = 10; g.progress.skipToNight(); g.sim.closeDay(); });
+  await page.waitForSelector("#card .report .score");
+  const report = (await page.textContent("#card .report")).replace(/\s+/g, " ");
+  check(`${name}: レポートに、えきチェックの点と 前の日との差`, /えきチェック.*てん.*まえの ひより \d+てん アップ.*きょうの べんきょう/.test(report), report.slice(0, 260));
+  await snap("103-report");
+  await modalButton(page, options, "こうじへ");
+
+  // 6種をならべて見た目をたしかめる。小物は階ごとに 1 回で描く
+  await page.evaluate(() => {
+    const g = window.game; g.progress.recordStation(110, 5); g.refreshLocks(); g.home(); g.setMode("look");
+    for (let x = 1; x < 15; x++) for (let z = 10; z < 16; z++) if (!g.map.floorAt(0, x, z)) g.map.add("floor_normal", 0, x, z, 0, 0);
+    for (const [id, x, z] of [["flower_bed", 1, 13], ["led_board", 3, 10], ["clock_tower", 6, 10], ["gyoza_statue", 4, 12], ["fountain", 7, 12], ["gold_sign", 11, 12]]) g.map.add(id, 0, x, z, 0, 0);
+    g.mapChanged();
+    const { rig, grid } = g, x = 7 - grid.originX, z = 12 - grid.originZ;
+    rig.controls.target.set(x, 1, z); rig.camera.position.set(x - 3, 8, z + 14); rig.controls.update();
+  });
+  await page.waitForTimeout(700);
+  await shot(page, `${name}-104-specials`);
+  const props = await page.evaluate(() => { const p = window.game.view.props.get(0); return p && { kinds: p.meshes.length, merged: p.merged.visible, rest: p.meshes.some((m) => m.visible) }; });
+  check(`${name}: 小物とかざりは、1F で 1 回の描画にまとまる`, props?.kinds >= 7 && props.merged && !props.rest, JSON.stringify(props));
+  const target = await page.evaluate(() => { const g = window.game, pl = [...g.map.placements.values()].find((p) => p.part === "fountain"); g.view.highlight(new Set([pl.id])); const on = [g.view.props.get(0).merged.visible]; g.view.highlight(); on.push(g.view.props.get(0).merged.visible); return on.join(); });
+  check(`${name}: 一括で消すときは、かざりも赤くなり、もとにもどる`, target === "false,true", target);
+
+  // さいしょから にしても、解放は残る
+  await page.evaluate(() => { const g = window.game; g.progress.reset(); g.refreshLocks(); });
+  const kept = await station();
+  check(`${name}: さいしょからにしても、とどいたランクは残る`, kept.best === 5 && kept.score === null && !(await lock("gold_sign")).secret, JSON.stringify(kept));
+}
+
 /** えきちょうしつ → こくごドリル → レポート → じかんないに おわって朝のボーナス → 画質 → 絵が消えて もどる。 */
 async function drillFlow(page, options, result) {
   const { name } = options, cards = [];
@@ -1309,6 +1378,7 @@ async function fillStation(page) {
     add("station_exit", 1, 32, 25);
     for (const z of [25, 26]) for (const x of [10, 11]) add("floor_normal", 0, x, z);
     add("station_exit", 0, 10, 26);
+    for (const [id, x] of [["flower_bed", 2], ["led_board", 5], ["clock_tower", 8], ["gyoza_statue", 10], ["fountain", 13], ["gold_sign", 17]]) for (const d of [0, 1]) if (!d || id === "flower_bed") add(id, 0, x, 23 + d * 2); // えきチェックの ごほうび 全種類
     add("kiosk_shop", 1, 34, 20); add("soba_shop", 0, 4, 16, 2); add("soba_shop", 1, 4, 20); add("kiosk_shop", 0, 20, 24, 2); add("kiosk_shop", 2, 8, 15);
     g.mapChanged();
     g.sim.update(0.01);
@@ -1492,6 +1562,15 @@ try {
     await press(page, options, "#startBtn");
     await page.waitForTimeout(2500);
     await drillFlow(page, options, result);
+    await context.close();
+  }
+
+  for (const options of VIEWPORTS.filter((v) => wants(`${v.name}-check`))) {
+    const { context, page } = await open(options);
+    const result = (report.viewports[`${options.name}-check`] = { layout: [] });
+    await press(page, options, "#startBtn");
+    await page.waitForTimeout(2500);
+    await stationFlow(page, options, result);
     await context.close();
   }
 

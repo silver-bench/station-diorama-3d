@@ -5,6 +5,7 @@ import { kanjiBook, kanjiStamp } from "./kanjiCard.js";
 import { questBody } from "./questCard.js";
 import { reportBody } from "./reportCard.js";
 import { capFace, castFace, drillPicker, goalList } from "./officeCard.js";
+import { stationBody } from "./stationCard.js";
 import { levelPicker } from "./levelCard.js";
 import { trainPicker } from "./trainCard.js";
 
@@ -49,6 +50,7 @@ export class UI {
 
   buildMenu(catalog, icons) {
     this.catalog = catalog;
+    this.icons = icons;
     $("cards").replaceChildren(...catalog.parts.map((part) => {
       const b = el("button", { type: "button", className: "part", onclick: () => this.on.part(part.id) },
         el("img", { src: icons.get(part.id), alt: "" }), el("b", { textContent: part.name }),
@@ -61,7 +63,7 @@ export class UI {
     this.setGroup("all");
   }
 
-  /** パーツバーの しゅるい（"all" / "rail" / "build"）。 */
+  /** パーツバーの しゅるい（"all" / "rail" / "build" / "special"）。 */
   setGroup(group) {
     this.group = group;
     for (const b of $("groups").children) b.setAttribute("aria-pressed", b.dataset.group === group);
@@ -98,17 +100,19 @@ export class UI {
     if (e.closest("#cards")) e.scrollIntoView({ block: "nearest", inline: "center" });
   }
 
-  /** まだ使えないパーツと階に、かぎをつける。canUse は、解禁の階級の番号を受け取る関数。openTop は、開いているいちばん上の階。 */
+  /** まだ使えないパーツと階に、かぎをつける。canUse は、パーツを使えるか（駅のランクは見ない）、stationRank は いまの駅のランク。openTop は、開いているいちばん上の階。 */
   /** priceOf は、いま 1 個置くときの値段（前に消したものを置き直すときは、安くなる）。 */
-  setLocks(canUse, openTop, priceOf) {
+  setLocks(canUse, stationRank, openTop, priceOf) {
     for (const entry of this.parts.values()) {
       const { b, part } = entry, cost = (entry.cost = priceOf(part));
       const locked = !canUse(part.unlock);
       b.classList.toggle("locked", locked);
+      const secret = (part.stationRank ?? -1) > stationRank; // えきチェックの ごほうび。影絵で見せる
+      b.classList.toggle("secret", secret);
       const high = !locked && (part.span ?? 1) - 1 > openTop; // 上の階まで つづくパーツ（かいだん など）は、その階が使えるようになってから
       if (high) b.classList.add("locked");
       const at = high ? this.config.floors.find((f) => f.level > openTop).unlock : part.unlock;
-      setText(b.querySelector("span"), locked || high ? `🔒 ${this.config.ranks[at].short}` : cost ? `🪙${cost}` : "ただ");
+      setText(b.querySelector("span"), secret ? "🔒 ランク" : locked || high ? `🔒 ${this.config.ranks[at].short}` : cost ? `🪙${cost}` : "ただ");
     }
     for (const b of $("floors").children) b.classList.toggle("locked", Number(b.dataset.view) > openTop);
   }
@@ -341,10 +345,16 @@ export class UI {
   /** 師匠の部屋。advice は おすすめ、goals は goalList() の中身。"drill" か null を返す。 */
   office(advice, goals) {
     const again = this.lastWords && this.lastWords !== advice ? el("p", { className: "again", textContent: `さっきの はなし：「${this.lastWords}」`, hidden: true }) : null;
-    const buttons = [{ label: "✏️ こくごドリル", value: "drill", style: "wide" }];
+    const buttons = [{ label: "✏️ こくごドリル", value: "drill", style: "wide" }, { label: "🏅 えきチェック", value: "station", style: "wide" }];
     if (again) buttons.push({ label: "🔁 もういちど きく", style: "wide", onclick: () => { again.hidden = !again.hidden; again.scrollIntoView({ block: "nearest" }); } });
     return this.modal([el("h2", { textContent: "🚉 えきちょうしつ" }), this.talk(advice, null, "そうえきちょう"), ...(again ? [again] : []), el("h3", { textContent: "きょうの もくひょう" }), goalList(goals)],
       [...buttons, { label: "とじる", value: null, style: "plain" }]);
+  }
+
+  /** そうえきちょうが、いまの駅に点をつける。 */
+  stationCheck(station, comment) {
+    return this.modal([el("h2", { textContent: "🏅 えきチェック" }), stationBody(station, this.catalog, this.icons), this.talk(comment, null, "そうえきちょう")],
+      [{ label: "よし、もっと よくしよう！", value: true }]);
   }
 
   /** 単元をえらぶ。topic（おまかせは null）を入れた { topic } か、とじたら null を返す。 */
@@ -554,7 +564,7 @@ export class UI {
   lastTrain(report, comment) {
     return this.modal(
       [el("h2", { textContent: "🌙 しゅうでん が でたよ！" }), el("p", { className: "strong", textContent: "きょうの えいぎょうは おしまい" }),
-        reportBody(report, this.catalog, this.nameOf), this.talk(comment)],
+        reportBody(report, this.catalog, this.nameOf, this.icons), this.talk(comment)],
       [{ label: "🔨 よるの こうじへ", value: true }],
     );
   }

@@ -1,6 +1,7 @@
 // 終電のあとの「きょうの えきちょうレポート」。お店の収支・たすけたお客さん・おしまいスタンプを 1 枚にまとめる。
 import { el } from "./dom.js";
 import { minuteText } from "../core/sim/quests.js";
+import { stationReport } from "./stationCard.js";
 import { QUESTS } from "./texts.js";
 
 const signed = (n) => `${n < 0 ? "−" : "＋"}${Math.abs(n)}`;
@@ -36,7 +37,7 @@ function studyList(study, nameOf) {
 }
 
 /** finished は { time }（まだ「おわる」を押していなければ null）。 */
-export function reportBody({ day, stats, shops, helped, goal, finished, study, minutes }, catalog, nameOf) {
+export function reportBody({ day, stats, shops, helped, goal, finished, study, minutes, station }, catalog, nameOf, icons) {
   const stat = (name, value) => el("span", {}, name, el("b", { textContent: value }));
   const stamp = finished
     ? el("div", { className: "stamp on" }, el("i", { textContent: "💮" }), el("b", { textContent: "じぶんで おしまいに できた！" }))
@@ -44,6 +45,7 @@ export function reportBody({ day, stats, shops, helped, goal, finished, study, m
   return el("div", { className: "report" },
     el("h3", { textContent: `📋 きょうの えきちょうレポート（${day}にちめ）` }),
     el("div", { className: "stats" }, stat("🚃 のった", `${stats.boarded}にん`), stat("🚶 おりた", `${stats.alighted}にん`), stat("😊 えがお", `${stats.smiles}こ`), stat("🪙 かせいだ", `${stats.coins}まい`)),
+    ...(station ? [el("h4", { textContent: "そうえきちょうの えきチェック" }), ...stationReport(station, catalog, icons)] : []),
     el("h4", { textContent: "きょうの べんきょう" }), ...studyList(study, nameOf),
     el("h4", { textContent: "おみせの もうけ" }), ...shopList(shops, catalog),
     el("h4", { textContent: "たすけた おきゃくさん" }), helpedList(helped),

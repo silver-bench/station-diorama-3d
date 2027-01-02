@@ -23,6 +23,7 @@ import { World } from "./render/world.js";
 import { Progress } from "./core/sim/progress.js";
 import { QUEST_KINDS, baseReward, rewardFor } from "./core/sim/quests.js";
 import { Simulation } from "./core/sim/simulation.js";
+import { StationCheck } from "./core/sim/stationCheck.js";
 import { DebugHud } from "./ui/debugHud.js";
 import { PointerInput, hitLevel } from "./ui/input.js";
 import { COACH, QUALITIES, QUESTS, REASONS, UNLOCKS } from "./ui/texts.js";
@@ -49,7 +50,8 @@ function safeStorage() {
 
 class Game {
   /** usePreset は、新しいゲームを 更地ではなく 出来上がった駅で始める（?preset=1。画面の検証用）。 */
-  constructor({ catalogJson, preset, small, lines, trainsJson, kanjiJson, cast, usePreset }) {
+  constructor({ catalogJson, preset, small, lines, trainsJson, kanjiJson, cast, stationJson, usePreset }) {
+    this.checker = new StationCheck(stationJson);
     this.preset = preset;
     this.small = small; // おてほんを とばしたときの、1F だけの駅
     this.cast = cast;
@@ -370,6 +372,25 @@ class Game {
       time: { minutes: daily.minutes, limit: CONFIG.daily.early.minutes, ok: daily.finished ? daily.finished.early : daily.canEarly(new Date()), finished: !!daily.finished },
     });
     if (choice === "drill") await this.openDrill();
+    if (choice === "station") await this.openStationCheck();
+  }
+
+  /** えきチェック。点をつけて、ランクが上がっていたら かざりを使えるようにする。 */
+  checkStation() {
+    const station = this.checker.check(this.sim);
+    if (station.reached.length) {
+      this.audio.play("rank");
+      this.refreshLocks();
+    }
+    this.save();
+    return station;
+  }
+
+  /** えきちょうしつから、いつでも採点してもらえる。 */
+  async openStationCheck() {
+    const station = this.checkStation();
+    if (!station.reached.length) this.audio.play("happy");
+    await this.ui.stationCheck(station, await this.advisor.comment(station.reached.length ? "station_up" : station.diff > 0 ? "station_better" : "station_check", { rank: station.name }));
   }
 
   /** 出題の単位の、絵と名前。 */
@@ -438,7 +459,7 @@ class Game {
 
   /** 昇進や検証モードで使えるようになったパーツと階を、ボタンに反映する。 */
   refreshLocks() {
-    this.ui.setLocks((n) => this.progress.canUse(n), this.map.openTop(), (part) => this.builder.price(part, part.behavior === "rail" ? part.size[0] : 1));
+    this.ui.setLocks((n) => this.progress.canUse(n), this.progress.testMode ? Infinity : this.progress.station.best, this.map.openTop(), (part) => this.builder.price(part, part.behavior === "rail" ? part.size[0] : 1));
     this.ui.setProgress(this.progress); // コインが足りるかどうかの色も、そろえる
   }
 
@@ -466,10 +487,10 @@ class Game {
     this.say("night", {}, true);
   }
 
-  /** きょうの えきちょうレポートの中身。夜の間は、何度開いても同じになる。 */
+  /** きょうの えきちょうレポートの中身。えきチェックだけは、夜の工事のぶんも入れて採点しなおす。 */
   dayReport() {
     const { day, stats, closing, helped, goal } = this.progress;
-    return { day, stats, shops: closing ?? [], helped, goal, finished: this.daily.finished, study: this.log.report(), minutes: this.daily.minutes };
+    return { day, stats, shops: closing ?? [], helped, goal, finished: this.daily.finished, study: this.log.report(), minutes: this.daily.minutes, station: this.checkStation() };
   }
 
   // ---- 接客イベント ----
@@ -771,7 +792,8 @@ class Game {
     // いま見ている階に置けないパーツなら、置ける階の表示に切りかえる。
     if (part.floors && viewMode !== "all" && !part.floors.includes(viewMode) && part.floors[0] <= this.map.openTop()) this.setView(part.floors[0]);
     else this.updateGrid();
-    if (!silent && !this.progress.canUse(part.unlock)) this.ui.toast(`🔒 「${CONFIG.ranks[part.unlock].name}」に なると つかえるよ`);
+    const lock = !silent && !this.tutorial.active && this.builder.lockOf(part, part.floors?.[0] ?? 0);
+    if (lock === "lockedPart" || lock === "lockedStation") this.ui.toast(this.reasonText(lock));
   }
 
   rotate() {
@@ -999,7 +1021,8 @@ class Game {
   }
 
   reasonText(reason) {
-    const { unlock } = this.catalog.get(this.partId);
+    const { unlock, stationRank } = this.catalog.get(this.partId);
+    if (reason === "lockedStation") return stationRank ? `🔒 えきチェックで「${this.checker.ranks[stationRank].name}」に なると つかえるよ` : "🔒「えきチェック」を うけると つかえるよ";
     if (reason === "lockedPart" && unlock) return `🔒 「${CONFIG.ranks[unlock].name}」に なると つかえるよ`;
     if (reason === "lockedFloor") {
       const floor = CONFIG.floors.find((f) => f.level > this.map.openTop());
@@ -1244,10 +1267,10 @@ function keepFiles(query) {
 
 const ui = document.getElementById("startBtn");
 try {
-  const [catalogJson, preset, small, lines, trainsJson, kanjiJson, cast] = await Promise.all(
-    ["parts_catalog", "preset_station", "preset_1f", "advisor_lines", "trains_catalog", "kanji_grade1", "characters"].map((name) => loadJson(`./data/${name}.json`)));
+  const [catalogJson, preset, small, lines, trainsJson, kanjiJson, cast, stationJson] = await Promise.all(
+    ["parts_catalog", "preset_station", "preset_1f", "advisor_lines", "trains_catalog", "kanji_grade1", "characters", "station_check"].map((name) => loadJson(`./data/${name}.json`)));
   const query = new URLSearchParams(location.search);
-  const game = new Game({ catalogJson, preset, small, lines, trainsJson, kanjiJson, cast, usePreset: query.get("preset") === "1" });
+  const game = new Game({ catalogJson, preset, small, lines, trainsJson, kanjiJson, cast, stationJson, usePreset: query.get("preset") === "1" });
   await game.init();
   const ready = game.loadStudy();
   if (query.get("debug") === "1") {

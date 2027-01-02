@@ -45,6 +45,7 @@ export class Builder {
     if (this.allowed && !this.allowed.has(part.id)) return "tutorialPart";
     const top = floor + (Number.isInteger(part.span) ? part.span - 1 : 0);
     if (!this.progress.canUse(part.unlock)) return "lockedPart";
+    if (!this.progress.canUsePart(part)) return "lockedStation";
     return top > this.map.openTop() && this.map.grid.hasFloor(top) ? "lockedFloor" : null;
   }
 

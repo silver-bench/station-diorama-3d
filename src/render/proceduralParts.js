@@ -219,6 +219,74 @@ const PARTS = {
     }, 0.3);
     b.panel(face, 0.94, 0.58, 0, 1.67, 0.045).panel(face, 0.94, 0.58, 0, 1.67, -0.045, Math.PI);
   },
+
+  // ---- えきチェックの ごほうび。動かない、かるい形だけで作る ----
+
+  flower_bed(b) {
+    b.box(mat("#b5714a"), 1.9, 0.34, 0.86).box(mat("#5d4030"), 1.74, 0.04, 0.7, 0, 0.33, 0);
+    const colors = ["#ff6f91", "#ffd02e", "#ffffff", "#b07cf0"];
+    for (let i = 0; i < 10; i++) {
+      const x = -0.76 + (i % 5) * 0.38, z = i < 5 ? 0.17 : -0.17, h = 0.16 + (i * 7 % 4) * 0.05;
+      b.add(mat("#4ea84a"), new THREE.ConeGeometry(0.14, h + 0.12, 5), x, 0.4 + h / 2, z).add(mat(colors[(i * 3) % 4]), new THREE.SphereGeometry(0.12, 7, 5), x, 0.5 + h, z);
+    }
+  },
+
+  led_board(b) {
+    for (const x of [-0.82, 0.82]) b.cyl(mat(C.steelDark), 0.05, 1.5, x, 0, 0);
+    b.box(mat("#20272e"), 1.92, 0.86, 0.16, 0, 1.4, 0);
+    const face = textureMat("led", 384, 160, (g) => {
+      g.fillStyle = "#0b0f12"; g.fillRect(0, 0, 384, 160);
+      g.fillStyle = "#ffab2e"; fitText(g, "JR　おやま　　 9：15", 192, 42, 350, 34); fitText(g, "JR　くろいそ　 9：30", 192, 88, 350, 34);
+      g.fillStyle = "#58e08a"; fitText(g, "まもなく でんしゃが まいります", 192, 132, 350, 24);
+    }, 0.7);
+    b.panel(face, 1.8, 0.75, 0, 1.83, 0.085).panel(face, 1.8, 0.75, 0, 1.83, -0.085, Math.PI);
+  },
+
+  clock_tower(b) {
+    b.box(mat("#9c5b3c"), 0.94, 0.4, 0.94).box(mat("#f4e9d4"), 0.6, 2.9, 0.6, 0, 0.4, 0).box(mat("#9c5b3c"), 0.9, 0.9, 0.9, 0, 3.1, 0);
+    b.add(mat("#2f7d68"), new THREE.ConeGeometry(0.78, 0.8, 4), 0, 4.4, 0, 0, Math.PI / 4).add(mat(C.yellow), new THREE.SphereGeometry(0.1, 8, 6), 0, 4.84, 0);
+    const face = textureMat("clock", 128, 128, (g) => {
+      g.fillStyle = "#9c5b3c"; g.fillRect(0, 0, 128, 128);
+      g.fillStyle = "#fffdf4"; g.beginPath(); g.arc(64, 64, 58, 0, 7); g.fill();
+      g.strokeStyle = g.fillStyle = "#2b3a44"; g.lineCap = "round";
+      for (let i = 0; i < 12; i++) { const a = (i * Math.PI) / 6; g.beginPath(); g.arc(64 + Math.sin(a) * 48, 64 - Math.cos(a) * 48, i % 3 ? 2.5 : 5, 0, 7); g.fill(); }
+      g.lineWidth = 7; g.beginPath(); g.moveTo(64, 64); g.lineTo(44, 48); g.stroke();
+      g.lineWidth = 5; g.beginPath(); g.moveTo(64, 64); g.lineTo(98, 42); g.stroke();
+    }, 0.35);
+    for (let i = 0; i < 4; i++) { const a = (i * Math.PI) / 2; b.panel(face, 0.8, 0.8, Math.sin(a) * 0.46, 3.55, Math.cos(a) * 0.46, a); }
+  },
+
+  /** 大きな ぎょうざ。ひだの ついた かわと、にこにこの顔。 */
+  gyoza_statue(b) {
+    b.box(mat("#8f9aa2"), 1.8, 0.3, 1.8).box(mat("#b9c2c8"), 1.5, 0.4, 1.3, 0, 0.3, 0);
+    const skin = mat("#f6deb0"), fold = mat("#e6bf7c"), ink = mat("#3b2a20");
+    b.add(skin, new THREE.SphereGeometry(0.85, 16, 10).scale(1, 0.72, 0.46), 0, 1.24, 0);
+    for (let i = 0; i < 9; i++) { const a = -1.15 + i * 0.2875; b.add(fold, new THREE.SphereGeometry(0.15, 8, 6).scale(0.8, 1.15, 1.25), Math.sin(a) * 0.86, 1.28 + Math.cos(a) * 0.58, 0, 0, 0, -a); }
+    for (const x of [-0.26, 0.26]) b.add(ink, new THREE.SphereGeometry(0.06, 8, 6), x, 1.34, 0.37).add(mat("#f59a8a"), new THREE.SphereGeometry(0.08, 8, 6).scale(1.2, 0.7, 0.5), x * 1.75, 1.18, 0.33);
+    b.add(ink, new THREE.TorusGeometry(0.12, 0.028, 6, 10, Math.PI), 0, 1.24, 0.385, 0, 0, Math.PI);
+  },
+
+  fountain(b) {
+    const stone = mat("#d9d3c6"), water = mat("#69c3ec", { glow: 0.15 }), foam = mat("#e6f8ff", { glow: 0.2 });
+    b.cyl(stone, 1.42, 0.42, 0, 0, 0, 24).cyl(water, 1.24, 0.03, 0, 0.42, 0, 24).cyl(stone, 0.2, 1.0, 0, 0.4, 0, 12);
+    b.add(stone, new THREE.CylinderGeometry(0.72, 0.3, 0.24, 20), 0, 1.38, 0).cyl(water, 0.62, 0.03, 0, 1.5, 0, 20).cyl(foam, 0.06, 0.7, 0, 1.5, 0, 8).add(foam, new THREE.SphereGeometry(0.17, 8, 6), 0, 2.24, 0);
+    for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4, x = Math.sin(a), z = Math.cos(a); b.bar(foam, 0.035, [x * 0.7, 1.46, z * 0.7], [x * 0.92, 1.1, z * 0.92], 6).bar(foam, 0.035, [x * 0.92, 1.1, z * 0.92], [x * 1.0, 0.44, z * 1.0], 6); }
+  },
+
+  gold_sign(b) {
+    const gold = mat("#f3c033", { glow: 0.18 }), deep = mat("#c8911a", { glow: 0.1 });
+    for (const x of [-0.84, 0.84]) b.cyl(gold, 0.07, 2.2, x, 0, 0).cyl(deep, 0.14, 0.12, x, 0, 0).add(gold, new THREE.SphereGeometry(0.13, 10, 8), x, 2.3, 0);
+    b.box(deep, 1.9, 0.94, 0.12, 0, 1.16, 0);
+    const face = textureMat("goldplate", 384, 176, (g) => {
+      const shine = g.createLinearGradient(0, 0, 384, 176);
+      for (const [at, color] of [[0, "#ffe58a"], [0.45, "#f0b92d"], [0.55, "#fff3b8"], [1, "#eab024"]]) shine.addColorStop(at, color);
+      g.fillStyle = shine; g.fillRect(0, 0, 384, 176);
+      g.strokeStyle = "#9a6a0c"; g.lineWidth = 6; g.strokeRect(8, 8, 368, 160);
+      g.fillStyle = "#5a3a04"; fitText(g, "うつのみや", 192, 80, 340, 66);
+      fitText(g, "★ えいこうの えき ★", 192, 140, 340, 28);
+    }, 0.3);
+    b.panel(face, 1.8, 0.84, 0, 1.63, 0.065).panel(face, 1.8, 0.84, 0, 1.63, -0.065, Math.PI);
+  },
 };
 
 /** 未知のパーツ用の予備。大きさと正面だけは分かるようにする。 */

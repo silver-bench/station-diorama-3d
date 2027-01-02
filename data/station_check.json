@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "axes": [
+    { "id": "flow", "name": "あるきやすさ", "icon": "🚶", "rules": [
+      { "test": "reach", "points": 8, "good": "どの ホームにも ちゃんと いけるね！", "hint": "いけない ホームが あるよ。でいりぐちから みちを つなげてね" },
+      { "test": "gates", "points": 6, "part": "ticket_gate", "good": "かいさつが たくさん あって、すいすい とおれるね！", "hint": "「じどうかいさつ」を ふやすと、もっと すいすい とおれるよ" },
+      { "test": "distance", "points": 6, "good": "でいりぐちから ホームまで すぐ いけるね！", "hint": "でいりぐちと かいさつを ホームの ちかくに おくと、らくに あるけるよ" }
+    ] },
+    { "id": "exits", "name": "でいりぐち", "icon": "🚪", "rules": [
+      { "test": "exits", "count": 1, "points": 5, "part": "manual_gate", "good": "でいりぐちから ちゃんと のれるね！", "hint": "「でいりぐち」から かいさつを とおって、ホームへ いけるように しよう" },
+      { "test": "exits", "count": 2, "points": 5, "part": "manual_gate", "good": "でいりぐちが ふたつ いじょう あって べんりだね！", "hint": "「でいりぐち」と かいさつを もう ひとつ ふやそう" },
+      { "test": "sides", "points": 10, "part": "manual_gate", "good": "せんろの りょうがわから はいれるね！", "hint": "せんろの はんたいがわにも「でいりぐち」と かいさつを つくろう" }
+    ] },
+    { "id": "care", "name": "やさしさ", "icon": "💚", "rules": [
+      { "test": "wheel", "points": 6, "part": "elevator_std", "good": "くるまいすの ひとも でんしゃに のれるね！", "hint": "「エレベーター」を おくと、くるまいすの ひとも のれるよ" },
+      { "test": "doors", "points": 4, "part": "platform_edge", "good": "ホームが ながくて のりやすいね！", "hint": "「ホームの はし」を のばして、どの ドアからも のれるように しよう" },
+      { "test": "benches", "points": 5, "part": "bench_std", "good": "ベンチが あって ひとやすみ できるね！", "hint": "「ベンチ」を ふやすと、ゆっくり まてるよ" },
+      { "test": "fences", "points": 5, "part": "fence_rail", "good": "さくが あって あんぜんだね！", "hint": "「てすり・さく」を ならべると、もっと あんぜんだよ" }
+    ] },
+    { "id": "lively", "name": "にぎやかさ", "icon": "🎪", "rules": [
+      { "test": "lines", "points": 12, "good": "いろいろな でんしゃが くるね！", "hint": "「{part}」を はしから はしまで つなげると、あたらしい でんしゃが くるよ" },
+      { "test": "shops", "points": 6, "good": "おみせが いろいろ あって たのしいね！", "hint": "「{part}」を おくと、おきゃくさんが よろこぶよ" },
+      { "test": "shopFloors", "points": 2, "part": "vending_machine", "good": "どの かいでも かいものが できるね！", "hint": "べつの かいにも「じはんき」を おいてみよう" }
+    ] },
+    { "id": "style", "name": "くふう・みため", "icon": "🎨", "rules": [
+      { "test": "signs", "points": 5, "part": "station_sign", "good": "えきの なまえが よく わかるね！", "hint": "「えきめいひょう」を ホームに おこう" },
+      { "test": "kinds", "points": 6, "good": "いろいろな ものを くふうして おいたね！", "hint": "まだ つかって いない「{part}」も おいてみよう" },
+      { "test": "special", "points": 9, "good": "とくべつな かざりが すてきだね！", "hint": "とくべつな「{part}」を かざってみよう" }
+    ] }
+  ],
+  "combos": [
+    { "id": "rest", "name": "ひとやすみ えき", "icon": "🍵", "points": 5, "needs": { "kiosk_shop": 1, "soba_shop": 1, "bench_std": 2 } },
+    { "id": "everyone", "name": "みんなの えき", "icon": "🤝", "points": 5, "needs": { "stairs_std": 1, "elevator_std": 1 }, "tests": ["wheel"] },
+    { "id": "transfer", "name": "のりかえ めいじん", "icon": "🔀", "points": 5, "lines": ["rail_jr", "rail_lrt"] },
+    { "id": "smooth", "name": "すいすい えき", "icon": "💨", "points": 5, "needs": { "ticket_gate": 2 }, "tests": ["sides"] }
+  ],
+  "ranks": [
+    { "min": 0, "name": "ちいさな むじんえき" },
+    { "min": 40, "name": "まちの ちほうえき" },
+    { "min": 55, "name": "にぎやかな きゅうこうえき" },
+    { "min": 70, "name": "うつのみやえき クラス" },
+    { "min": 85, "name": "おおみやえき クラス" },
+    { "min": 100, "name": "しんじゅく・とうきょうえき クラス" }
+  ]
+}

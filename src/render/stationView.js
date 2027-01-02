@@ -3,6 +3,7 @@ import { DIRS, footprint, footprintCells, frontCells, placementCenter, rotToRadi
 import { tramPoint } from "../core/world/linePath.js";
 import { planYard } from "../core/world/yard.js";
 import { planSupports } from "../core/world/supports.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { pickBubbles } from "./bubblePick.js";
 import { BADGE_SIZE, createBadge, createCoinText } from "./bubbles.js";
 import { COLORS, SOLID, canvasTexture, mat, setFaded } from "./materials.js";
@@ -87,6 +88,7 @@ export class StationView {
     }
     this.marked = new Set();
     this.pickables = [];
+    this.props = new Map(); // 階 → まとめて 1 回で描く小物（addProps）
     this.gates.clear();
     this.lifts.clear();
 
@@ -105,6 +107,7 @@ export class StationView {
       }
     }
     for (const b of batches.values()) this.addBatch(b);
+    this.addProps();
     this.addFlaps(flaps);
     this.addLifts(lifts);
     this.addStructure(this.addLights());
@@ -143,6 +146,10 @@ export class StationView {
       m.castShadow = part.slot !== "floor" && part.shadow !== false && !material.transparent;
       m.receiveShadow = true;
       this.pickables.push(m);
+      if (part.slot === "object" && part.shadow === false && material === SOLID && !part.gate) {
+        if (!this.props.has(floor)) this.props.set(floor, { layer, meshes: [] });
+        this.props.get(floor).meshes.push(m);
+      }
     }
     if (part.slot === "edge") {
       // 細いてすりもタップしやすいように、見えない当たり判定を足す。
@@ -150,6 +157,30 @@ export class StationView {
       const hit = make(this.edgeHit, SOLID);
       hit.visible = false;
       this.pickables.push(hit);
+    }
+  }
+
+  /**
+   * 影のない小物（じはんき・ベンチ・かざり など）は、階ごとに 1 つの形へまとめ、種類がふえても 1 回で描く。
+   * もとの種類ごとの形は 見えないまま タップの判定に使い、はずむ間と 赤くする間だけ、入れかえて見せる（syncProps）。
+   */
+  addProps() {
+    for (const [floor, p] of this.props) {
+      if (p.meshes.length < 2) { this.props.delete(floor); continue; }
+      const list = p.meshes.flatMap((m) => m.userData.pids.map((_, i) => { m.getMatrixAt(i, M4); return m.geometry.clone().applyMatrix4(M4); }));
+      p.merged = new THREE.Mesh(mergeGeometries(list), SOLID);
+      for (const g of list) g.dispose();
+      p.merged.receiveShadow = p.merged.userData.own = true;
+      p.layer.add(p.merged);
+    }
+    this.syncProps();
+  }
+
+  syncProps() {
+    for (const { merged, meshes } of this.props.values()) {
+      const busy = meshes.some((m) => m.userData.pids.some((id) => this.marked.has(id) || this.bounces.has(id)));
+      merged.visible = !busy;
+      for (const m of meshes) m.visible = busy;
     }
   }
 
@@ -383,6 +414,7 @@ export class StationView {
       if (changed) m.instanceColor.needsUpdate = true;
     }
     this.marked = ids;
+    this.syncProps();
   }
 
   // ---- 階の切り替え ----
@@ -456,6 +488,7 @@ export class StationView {
       x0 = Math.min(x0, pl.x); x1 = Math.max(x1, pl.x + w);
       z0 = Math.min(z0, pl.z); z1 = Math.max(z1, pl.z + d);
     }
+    this.syncProps();
     if (placed.length) {
       const ring = new THREE.Mesh(this.ringGeo ??= frameGeometry(0.1), new THREE.MeshBasicMaterial({ color: "#fff36b", transparent: true, depthTest: false, depthWrite: false }));
       ring.renderOrder = 12;
@@ -480,6 +513,7 @@ export class StationView {
         });
       }
       for (const [id, t] of this.bounces) if (t >= POP_TIME) this.bounces.delete(id);
+      this.syncProps();
     }
     this.rings = this.rings.filter((o) => {
       o.t += dt;

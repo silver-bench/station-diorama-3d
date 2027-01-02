@@ -5,6 +5,8 @@ export const HELP_KINDS = [...QUEST_KINDS, "study"];
 
 const emptyStats = () => ({ boarded: 0, alighted: 0, smiles: 0, coins: 0 });
 const emptyHelped = () => Object.fromEntries(HELP_KINDS.map((k) => [k, 0]));
+/** えきチェックの記録。best は これまでで最高のランク（まだなら -1）、score は さいごの点、day は その日、before は その前の日の点。 */
+const NO_CHECK = { best: -1, score: null, day: 0, before: null };
 const SHOPS_MAX = 2000; // こわれたセーブで、際限なく読まないため
 
 /** コイン・笑顔・階級・1日の集計（お店の売上と、たすけたお客さんもふくむ）。 */
@@ -25,6 +27,7 @@ export class Progress {
     this.served = []; // 電車を出した順の記録（TrainSystem が使う）
     this.helpedTotal = emptyHelped(); // これまでに たすけた回数
     this.credits = {}; // 消したパーツを、もとの値段で置き直せる分。パーツの id → 1個ずつの値段（core/build.js）
+    this.station = { ...NO_CHECK, best: this.station?.best ?? NO_CHECK.best }; // とどいた駅のランクは「さいしょから」でも残す
     this.goal = null; // 次の目標。"elevator" か null
     this.clearDay();
     this.testMode = false;
@@ -68,6 +71,8 @@ export class Progress {
     for (const [id, list] of Object.entries(d.credits && typeof d.credits === "object" ? d.credits : {}).slice(0, 100)) {
       if (Array.isArray(list)) this.credits[id] = list.filter((v) => Number.isFinite(v) && v >= 0).slice(0, 400);
     }
+    const point = (v) => (Number.isFinite(v) && v >= 0 ? Math.min(999, Math.floor(v)) : null), st = d.station ?? {};
+    this.station = { best: Number.isInteger(st.best) ? Math.max(-1, Math.min(99, st.best)) : -1, score: point(st.score), day: num(st.day, 0), before: point(st.before) };
     this.goal = d.goal === "elevator" ? d.goal : null;
     this.rushes = num(d.rushes, 0);
     this.quests = num(d.quests, Object.values(this.helped).reduce((a, b) => a + b, 0)); // 古いセーブは、たすけた回数から
@@ -76,14 +81,26 @@ export class Progress {
   }
 
   serialize() {
-    const { smiles, day, trains, dayTrains, served, stats, helped, helpedTotal, closing, goal, rushes, quests, gained, credits } = this;
+    const { smiles, day, trains, dayTrains, served, stats, helped, helpedTotal, closing, goal, rushes, quests, gained, credits, station } = this;
     // 検証モードの 99999 は保存せず、本当の持ち数を残す。
     const coins = this.testMode ? this.realCoins : this.coins;
-    return { coins, smiles, day, trains, dayTrains, served, stats, rank: this.rankName, sales: [...this.sales], helped, helpedTotal, closing, goal, rushes, quests, gained, credits };
+    return { coins, smiles, day, trains, dayTrains, served, stats, rank: this.rankName, sales: [...this.sales], helped, helpedTotal, closing, goal, rushes, quests, gained, credits, station };
   }
 
   /** 階級の番号 unlock で解禁されるものを、もう使えるか。検証モードなら全部使える。 */
   canUse(unlock = 0) { return this.testMode || this.rank >= unlock; }
+
+  /** パーツを、いまの階級と駅のランクで使えるか。 */
+  canUsePart(part) { return this.canUse(part.unlock) && (this.testMode || this.station.best >= (part.stationRank ?? -1)); }
+
+  /** えきチェックの点を記録する。diff は前の日の点との差、reached は はじめて とどいたランクの番号。最高のランクは下がらない。 */
+  recordStation(score, rank) {
+    const s = this.station, reached = [];
+    if (s.score !== null && s.day !== this.day) s.before = s.score;
+    for (let i = s.best + 1; i <= rank; i++) reached.push(i);
+    Object.assign(s, { score, day: this.day, best: Math.max(s.best, rank) });
+    return { diff: s.before === null ? null : score - s.before, reached };
+  }
 
   rankFor(smiles) { return this.config.ranks.findLastIndex((r) => smiles >= r.min); }
   get rankName() { return this.config.ranks[this.rank].name; }

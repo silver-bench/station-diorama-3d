@@ -44,6 +44,7 @@ export const UNLOCKS = {
 
 export const REASONS = {
   outside: "はみだしてるよ",
+  lockedStation: "えきチェックの ランクが あがると つかえるよ",
   lockedPart: "しょうしんすると つかえるよ",
   lockedFloor: "うえの かいは まだ つかえないよ",
   wrongFloor: "この かいには おけないよ",

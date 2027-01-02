@@ -255,6 +255,14 @@ body.night, html:has(body.night) { background: #25386b; }
 .report li span { margin-left: auto; font-size: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .report strong { font-size: 19px; color: var(--green); } .report .red strong, .report strong.red { color: var(--red); }
 .report p { margin: 6px 0 0; font-size: 15px; line-height: 1.5; } .report .total { text-align: right; }
+.part.secret img { opacity: .5; filter: brightness(0); }
+/* えきチェック */
+.score { display: flex; align-items: center; gap: 12px; } .report .score > strong { font-size: 44px; line-height: 1; white-space: nowrap; } .score > strong small { font-size: 16px; }
+.score b { display: block; font-size: 18px; } .score div small { font-size: 14px; color: var(--sub); } .score div .up { color: var(--green); font-weight: 700; }
+.report .notes { margin-top: 8px; } .report .notes li { display: block; line-height: 1.5; } .report .notes .hintLine { border: 0; margin-top: 6px; padding: 7px 12px; border-radius: 12px; background: #fff3c9; }
+.nextGift { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 6px 12px; border-radius: 12px; background: #eef5f8; } .nextGift img { width: 54px; height: 54px; filter: brightness(0); opacity: .55; } .report .nextGift p { margin: 0; }
+.gift { margin-top: 8px; padding: 8px 12px; border: 3px solid var(--yellow); border-radius: 14px; background: #fffbe6; text-align: center; } .gift div { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; } .gift span { display: grid; justify-items: center; font-size: 13px; } .gift img { width: 60px; height: 60px; }
+.report .axes { margin-top: 8px; } .report .axes li { align-items: center; } .report li .stars { color: #f2a100; font-size: 20px; letter-spacing: 1px; } .stars i { color: #d5dfe4; font-style: normal; } .station .helped { margin-top: 8px; }
 .report .empty { color: var(--sub); font-size: 14px; }
 .report .goal { padding: 7px 12px; border-radius: 12px; background: #fff3c9; }
 .helped { display: flex; flex-wrap: wrap; gap: 6px; }
