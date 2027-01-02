@@ -149,11 +149,11 @@ export class Tutorial {
     return out;
   }
 
-  /** いま置けるパーツ。建てるステップより前と、あとは置けない。 */
+  /** いま置けるパーツ。パーツバーが空にならないよう、ごあいさつの間も 線路は出しておく。 */
   get allowed() {
     if (!this.active) return null;
     const list = ["rail_jr", "platform_edge", "floor_normal", "manual_gate", "station_exit"];
-    return new Set(list.slice(0, [0, 1, 2, 5, 5, 5, 5][this.step]));
+    return new Set(list.slice(0, [1, 1, 2, 5, 5, 5, 5][this.step]));
   }
 
   /** 完了して、いつもの営業へ。ごほうびのコインを返す。 */

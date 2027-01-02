@@ -8,7 +8,7 @@ import { SaveStore } from "../src/core/save.js";
 import { Settings } from "../src/core/settings.js";
 import { StudyBook, TEMPLATES, loadStudyBook } from "../src/core/study.js";
 import { decodeSave, encodeSave } from "../src/core/transfer.js";
-import { Tutorial } from "../src/core/tutorial.js";
+import { STEPS, Tutorial } from "../src/core/tutorial.js";
 import { createQuest, judgeQuest } from "../src/core/sim/quests.js";
 import { RushSystem } from "../src/core/sim/rush.js";
 import { Simulation } from "../src/core/sim/simulation.js";
@@ -279,7 +279,13 @@ test("7ステップ：あいさつ → 線路 → ホームのはし → 改札�
   assert.deepEqual([tutorial.id, tutorial.guide().no, tutorial.guide().total, g.progress.coins], ["hello", 1, 7, 300]);
   assert.equal(g.builder.single("rail_jr", 0, 0, 6, 0).ok, true);
   g.builder.allowed = tutorial.allowed;
-  assert.equal(g.builder.single("rail_jr", 0, 0, 6, 0).reason, "tutorialPart", "あいさつの間は置けない");
+  for (let step = 0; step < STEPS.length; step++) { // どのステップでも、パーツバーは空にならず、案内のパーツが置ける
+    const t = new Tutorial(CONFIG);
+    t.sim = g.sim;
+    t.start();
+    t.step = step;
+    assert.ok(t.allowed.size > 0 && (!t.guide().part || t.allowed.has(t.guide().part)), STEPS[step]);
+  }
   tutorial.next();
   assert.deepEqual([tutorial.id, tutorial.guide().part, tutorial.guide().cells.length], ["rail", "rail_jr", 72]);
   g.builder.allowed = tutorial.allowed;

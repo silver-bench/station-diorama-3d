@@ -37,6 +37,9 @@ async function loadJson(path) {
   return res.json();
 }
 
+/** はじめに えらんでおくパーツ（チュートリアル中は、そのステップのパーツに変わる）。 */
+const START_PART = "vending_machine";
+
 /** おもに指で さわる機械か。タッチもできる PC は、マウスとして案内する。 */
 const byFinger = () => matchMedia("(pointer: coarse)").matches;
 
@@ -69,7 +72,7 @@ class Game {
     this.progress = new Progress(CONFIG, this.bus);
     this.mode = "look";
     this.viewMode = "all";
-    this.partId = "vending_machine";
+    this.partId = START_PART;
     this.rot = 0;
     this.turned = false; // いまのパーツを、自分で回したか。回したら、ホームの はし の自動の向き合わせより優先する
     this.running = false;
@@ -304,11 +307,13 @@ class Game {
       this.picked = guide.id;
       this.selectPart(guide.part, true);
     }
+    // いま使えないパーツを、えらんだままにしない。
+    if (!tutorial.allowed.has(this.partId)) this.selectPart([...tutorial.allowed][0], true);
     this.guidePlates.set(guide.cells);
     const touch = byFinger();
-    const text = COACH[guide.id].replace("{cam}", touch ? "2ほんゆびで うごかすと、まわりが みられるよ。" : "みぎドラッグで うごかすと、まわりが みられるよ。").replace("{reward}", CONFIG.tutorial.reward);
-    const next = guide.id === "hello" ? "つぎへ ▶" : guide.id === "finish" ? "かんりょう！" : null;
-    const target = !guide.part ? null : this.mode !== "place" ? '#modes [data-mode="place"]' : `#cards [data-part="${guide.part}"]`;
+    const text = COACH[guide.id].replace("{cam}", touch ? "2ほんゆびで カメラが うごくよ。" : "みぎドラッグで カメラが うごくよ。").replace("{reward}", CONFIG.tutorial.reward);
+    const next = guide.id === "hello" ? "つぎへ" : guide.id === "finish" ? "かんりょう！" : null;
+    const target = next ? "#coachNext" : !guide.part ? null : this.mode !== "place" ? '#modes [data-mode="place"]' : `#cards [data-part="${guide.part}"]`;
     ui.coach({ ...guide, text, next }, target);
   }
 
@@ -346,8 +351,7 @@ class Game {
 
   afterTutorial() {
     this.ui.setUndo(this.builder.canUndo);
-    this.refreshTutorial();
-    this.setMode("look");
+    this.resetControls();
     this.ui.setProgress(this.progress);
     this.save();
   }
@@ -703,8 +707,25 @@ class Game {
     this.ui.setMode(mode);
     this.clearPreview();
     this.updateGrid();
-    if (this.tutorial.active) return this.refreshTutorial();
+    if (this.tutorial.active) {
+      if (mode === "place") this.tutorial.next(); // ごあいさつの間に「おく」を押したら、そのまま線路のステップへ
+      return this.refreshTutorial();
+    }
     if (entered) this.ui.toast(byFinger() ? "✌️ 2ほんゆびで カメラを うごかせるよ" : "🖱️ みぎドラッグで カメラを うごかせるよ");
+  }
+
+  /** 置く・消すの とちゅうの状態を、ぜんぶ はじめにもどす。駅を入れかえたときに呼ぶ。 */
+  resetControls() {
+    this.picked = null;
+    this.placedCount = 0;
+    this.ui.setRush(false);
+    this.ui.setGroup("all");
+    this.leaveEye();
+    this.setMode("look"); // 置きかけのプレビューと ドラッグも消える
+    this.setView("all");
+    this.rot = 0;
+    this.selectPart(START_PART, true);
+    this.refreshTutorial();
   }
 
   setView(view) {
@@ -1078,19 +1099,16 @@ class Game {
     this.daily.finished = null; // じこしんこくは、さいしょからに しても 1日1回のまま
     this.grid.resize(this.progress.area);
     this.newStation();
-    this.picked = null;
     this.builder.clearHistory();
     this.refreshLocks();
     this.ui.setUndo(false);
     this.hints = {};
     this.sim.restart();
     this.view.rebuild();
-    this.setMode("look");
-    this.setView("all");
+    this.resetControls();
     this.home();
     this.ui.setProgress(this.progress);
     this.refreshNight();
-    this.refreshTutorial();
     this.save();
     this.say("greet", { rank: this.progress.rankName }, true);
   }
