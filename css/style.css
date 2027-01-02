@@ -268,6 +268,39 @@ body.night, html:has(body.night) { background: #25386b; }
   -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 #card .copy { margin-bottom: 18px; background: var(--green-soft); }
 
+/* 古い機械にない絵文字（ui/dom.js の DRAWN） */
+.emo { display: inline-block; width: 1.1em; height: 1.1em; vertical-align: -.18em; overflow: hidden; text-indent: -99em; white-space: nowrap; font-style: normal; background: center / contain no-repeat; }
+.emo.coin { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23d48a00'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='%23ffce3a'/%3E%3Crect x='14' y='9' width='4' height='14' rx='1.5' fill='%23d48a00'/%3E%3C/svg%3E"); }
+.emo.lift { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='2' width='26' height='28' rx='4' fill='%232f86e0'/%3E%3Cpath d='M16 6v20' stroke='%23fff' stroke-width='2'/%3E%3Cpath d='M9.5 12l-4 6h8zM22.5 20l-4-6h8z' fill='%23fff'/%3E%3C/svg%3E"); }
+.emo.steps { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M3 29v-7h7v-7h7V8h7V3h5v26z' fill='%238697a3' stroke='%2324323c' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.emo.rock { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M3 25l4-12 9-7 9 5 4 12-5 5H8z' fill='%238c969d' stroke='%234b565e' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M10 14l6-4 5 3' fill='none' stroke='%23cfd6da' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E"); }
+
+/* 主人公の顔・話し手の名前 */
+.me { position: relative; display: inline-block; line-height: 1; } .me i { position: absolute; left: .14em; top: -.42em; font-size: .72em; }
+#rank { display: flex; align-items: center; justify-content: center; gap: 7px; } #rank b { min-width: 0; } #rank .me { font-size: 1.25em; margin-top: 4px; }
+.face .bag { left: auto; right: -6px; top: 24px; font-size: 20px; }
+#card .talk > div { flex: 1; min-width: 0; } #card .talk .who { display: block; margin: -6px 0 3px 4px; font-size: 14px; }
+#masterText span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+#start .sub { margin: -4px 0 14px; color: var(--sub); }
+
+/* えきちょうしつ・こくごドリル */
+#card h3 { margin: 0 0 8px; font-size: 18px; } #card .again { margin: 0 0 12px; padding: 9px 14px; border-radius: 14px; background: #eef5f8; font-size: 16px; line-height: 1.5; text-align: left; }
+.goals { display: grid; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; text-align: left; } .goals li { display: grid; grid-template-columns: 9.4em 1fr; align-items: center; gap: 2px 10px; padding: 7px 12px; border-radius: 14px; background: #f3f8fa; font-size: 15px; }
+.goals small { grid-column: 1 / 3; line-height: 1.45; } .meter { height: 11px; border-radius: 9px; background: #dde7ec; overflow: hidden; } .meter span { display: block; height: 100%; border-radius: 9px; background: var(--orange); }
+.drills { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; } .drills button { min-width: 0; min-height: 56px; display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 0 6px; padding: 5px 10px; border-radius: 16px; background: #eef5f8; text-align: left; }
+.drills i { font-size: 24px; } .drills b { font-size: 16px; line-height: 1.25; } #card .drills small { font-size: 12px; white-space: nowrap; } .drills .mix { grid-column: 1 / 3; background: var(--green-soft); border: 3px solid var(--green); } .drills .mix b { font-size: 20px; }
+.drills ~ .buttons { position: sticky; bottom: -24px; margin: 0 -24px -24px; padding: 10px 24px 20px; background: linear-gradient(rgba(255, 255, 255, 0), #fff 14px); }
+.order { margin-bottom: 14px; } .order .line { min-height: 74px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin-bottom: 12px; padding: 8px; border-radius: 16px; background: #fffbe6; border: 3px dashed var(--yellow); }
+.order .line button { min-height: 50px; padding: 4px 12px; border-radius: 12px; background: var(--green); color: #fff; font-size: 20px; } .order .options.words button { flex: 0 1 auto; min-width: 90px; } .order .options button:disabled { opacity: .25; box-shadow: none; }
+#checkOrder { min-height: 56px; padding: 0 30px; border-radius: 28px; background: var(--orange); color: #3a1d00; font-size: 20px; } #checkOrder:disabled { opacity: .4; }
+#card .reward small { display: block; margin-top: 4px; }
+.report .kokugo { margin: 0 0 6px; } .report .played { text-align: right; } .report .helped + .goal { margin-top: 8px; }
+#card .early { margin: 0 0 12px; padding: 9px 14px; border-radius: 14px; background: #fff3c9; border: 3px solid var(--yellow); font-size: 17px; line-height: 1.5; }
+
+/* 絵が消えたとき */
+#lost { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; background: rgba(24, 40, 52, .6); } #lost > div { padding: 24px; border-radius: 24px; background: #fff; text-align: center; font-size: 20px; } #lost p { margin: 10px 0; font-size: 16px; }
+#lost button { min-height: 60px; padding: 0 28px; border-radius: 30px; background: var(--green); color: #fff; }
+
 #debugHud { position: fixed; z-index: 4; left: max(8px, env(safe-area-inset-left)); top: 46%; padding: 6px 8px; border-radius: 8px; background: rgba(0, 0, 0, .72); color: #7dff9b; font: 11px/1.35 monospace; pointer-events: none; }
 @media (min-width: 481px) and (min-height: 481px) {
   /* 師匠の吹き出しと、パーツバーの しゅるいボタンの あいだに、横長に出す */
@@ -305,7 +338,8 @@ body.night, html:has(body.night) { background: #25386b; }
   :root { --pad: 8px; --shadow: 0 2px 0 rgba(36, 50, 60, .12), 0 3px 10px rgba(36, 50, 60, .14); }
   #left { width: auto; max-width: calc(100vw - 16px); gap: 0; justify-items: start; }
   #status { width: min(206px, calc(100vw - 192px)); min-height: 50px; padding: 5px 8px 6px; border-radius: 14px; gap: 3px; grid-template-columns: 1fr auto; align-items: center; }
-  #rank { grid-column: 1 / 3; padding: 1px 6px; border-radius: 7px; font-size: 11px; white-space: nowrap; }
+  #rank { grid-column: 1 / 3; padding: 1px 6px; border-radius: 7px; font-size: 11px; line-height: 1.3; white-space: nowrap; } #rank .me { margin: 0; font-size: 1em; }
+  .drills button { padding: 5px 7px; grid-template-columns: 26px minmax(0, 1fr) auto; } .drills i { font-size: 20px; } .drills b { font-size: 15px; } .goals li { grid-template-columns: 8.6em 1fr; }
   .numbers { justify-content: flex-start; gap: 6px; } .num { font-size: 14px; gap: 1px; }
   #next { grid-column: 1 / 3; grid-row: 3; } #bar { height: 4px; }
   #next small, #day { display: none; }
@@ -335,8 +369,8 @@ body.night, html:has(body.night) { background: #25386b; }
   .kanjiGrid { gap: 4px; } .kanjiGrid button { font-size: 22px; border-radius: 8px; }
   .kanjiDetail { min-height: 84px; padding: 7px 10px; } .kanjiDetail > b { width: 58px; height: 58px; font-size: 42px; line-height: 58px; } .kanjiDetail p { font-size: 14px; } .kanjiDetail strong { font-size: 15px; }
   .trainList section > div { gap: 6px; } .trainList button b { font-size: 12px; } .trainList h3 { font-size: 14px; }
-  .kanjiTop, .kanjiGrid ~ .buttons, .trainList ~ .buttons { margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px; }
-  .kanjiGrid ~ .buttons, .trainList ~ .buttons { bottom: -16px; margin-bottom: -16px; padding-bottom: 14px; }
+  .kanjiTop, .kanjiGrid ~ .buttons, .trainList ~ .buttons, .drills ~ .buttons { margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px; }
+  .kanjiGrid ~ .buttons, .trainList ~ .buttons, .drills ~ .buttons { bottom: -16px; margin-bottom: -16px; padding-bottom: 14px; }
   .kanjiTop { top: -16px; }
   #rotateBtn { width: 58px; border-radius: 14px; font-size: 11px; padding: 0; } #rotateBtn i { font-size: 22px; }
   #toast { font-size: 14px; padding: 7px 14px; }

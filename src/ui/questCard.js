@@ -1,6 +1,7 @@
 // 接客イベントの画面の部品。問題づくりと判定は src/core/sim/quests.js が行い、ここは見せることと入力だけを受けもつ。
 import { COINS, COLORS, SHAPES, THINGS } from "../core/sim/quests.js";
 import { el, svg } from "./dom.js";
+import { castFace } from "./officeCard.js";
 import { QUESTS } from "./texts.js";
 
 /** このレベルからは、おうちの人と いっしょに。 */
@@ -74,8 +75,9 @@ function carRow({ per, cars }) {
   return el("div", { className: "cars" }, ...Array.from({ length: cars }, (_, i) => el("div", {}, el("small", { textContent: `${i + 1}りょうめ` }), el("span", { textContent: "🧍".repeat(per) }))));
 }
 
-/** 問題パックの3つのひな形。絵 / 穴のある文 / 短いおしらせ。 */
+/** 問題パックのひな形。絵 / 穴のある文 / 短いおしらせ（ならべかえは orderBoard）。 */
 function studyPicture(quest) {
+  if (quest.input === "order") return null;
   if (quest.art) return el("div", { className: "studyArt", textContent: quest.art });
   if (quest.sentence) {
     const [before, after] = quest.sentence.split("［ ］");
@@ -101,23 +103,25 @@ function optionLabel(quest, option) {
 /**
  * 問題のカードの中身。answer(value) は { ok, hint } を返す。正解したら solved(result) を呼ぶ。
  * まちがえたら、師匠のヒントを出してそのままやり直せる。
+ * cast は data/characters.json。話し手がきまっている問題は、その人の顔と名前で話す。
  */
-export function questBody(quest, type, { answer, solved, talk }) {
+export function questBody(quest, type, { answer, solved, talk, cast }) {
   const meta = quest.kind === "study" ? quest : QUESTS[quest.kind];
+  const who = quest.speaker ?? cast?.quests[quest.kind];
   const hint = el("div", { className: "hint", hidden: true });
   hint.setAttribute("role", "status");
   const tryAnswer = (value) => {
     const result = answer(value);
     if (result.ok) return solved(result);
-    hint.replaceChildren(el("b", { textContent: "💡 おしい！ " }), result.hint);
+    hint.replaceChildren(el("b", { textContent: "💡 おしい！ " }), el("span", { textContent: result.hint }));
     hint.hidden = false;
     hint.scrollIntoView({ block: "nearest" });
   };
   const head = [el("h2", {}, `${meta.icon} ${meta.title} `, el("small", { className: "lv", textContent: `Lv.${quest.level}` }),
-    ...(quest.level >= PARENT_FROM ? [" ", el("small", { className: "parent", textContent: "👪 おうちの人と" })] : [])), talk(quest.text, FACES[type] ?? FACES.normal)];
+    ...(quest.level >= PARENT_FROM ? [" ", el("small", { className: "parent", textContent: "👪 おうちの人と" })] : [])), talk(quest.text, castFace(who) ?? FACES[type] ?? FACES.normal, cast?.characters.find((c) => c.id === who)?.name)];
   const pic = picture(quest);
   if (pic) head.push(pic);
-  return [...head, quest.input === "coins" ? coinTray(tryAnswer) : optionList(quest, tryAnswer), hint];
+  return [...head, quest.input === "coins" ? coinTray(tryAnswer) : quest.input === "order" ? orderBoard(quest, tryAnswer) : optionList(quest, tryAnswer), hint];
 }
 
 function optionList(quest, tryAnswer) {
@@ -131,6 +135,28 @@ function optionList(quest, tryAnswer) {
     return b;
   }));
   return list;
+}
+
+/** ことばの ならべかえ。ことばを おすと上にならび、ならんだ ことばを おすと戻る。ぜんぶ ならべたら答え合わせ。 */
+function orderBoard(quest, tryAnswer) {
+  let line = [];
+  const board = el("div", { className: "line" }), check = el("button", { type: "button", id: "checkOrder", textContent: "これで どう？", onclick: () => tryAnswer(line) });
+  const cards = quest.words.map((word) => {
+    const b = el("button", { type: "button", textContent: word, onclick: () => { line.push(word); draw(); } });
+    b.dataset.word = word;
+    return b;
+  });
+  const draw = () => {
+    board.replaceChildren(...(line.length ? line.map((word, i) => {
+      const b = el("button", { type: "button", textContent: word, onclick: () => { line = line.filter((_, k) => k !== i); draw(); } });
+      b.setAttribute("aria-label", `${word}を もどす`);
+      return b;
+    }) : [el("small", { textContent: "したの ことばを じゅんばんに おしてね" })]));
+    for (const b of cards) b.disabled = line.includes(b.dataset.word);
+    check.disabled = line.length < quest.words.length;
+  };
+  draw();
+  return el("div", { className: "order" }, board, el("div", { className: "options words" }, ...cards), check);
 }
 
 /** おつりのおぼん。硬貨のボタンで置き、置いた硬貨をタップすると戻る。 */

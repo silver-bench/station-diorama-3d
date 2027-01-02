@@ -29,15 +29,15 @@
 <div id="hud" hidden>
   <div id="left">
     <section id="status">
-      <div id="rank"></div>
+      <div id="rank"><span class="me" aria-hidden="true">👦<i>🧢</i></span><b id="rankName"></b></div>
       <div class="numbers">
-        <span class="num coin"><i>🪙</i><b id="coins">0</b></span>
+        <span class="num coin"><i class="emo coin">🪙</i><b id="coins">0</b></span>
         <span class="num smile"><i>😊</i><b id="smiles">0</b></span>
       </div>
       <div id="next"><div id="bar"><span></span></div><small id="nextText"></small></div>
       <div id="dayLine"><b id="day"></b><span id="trainDots"></span></div>
     </section>
-    <button id="master" type="button" aria-label="ししょうに おすすめの こうじを きく">
+    <button id="master" type="button" aria-label="そうえきちょうと はなす（えきちょうしつ）">
       <span class="face">👴<i>🧢</i></span>
       <span id="masterText" role="status"></span>
     </button>
@@ -74,7 +74,7 @@
     <button id="finishBtn" type="button" hidden></button>
     <div id="quick">
       <button id="bookBtn" class="pill" type="button">📖 ずかん</button>
-      <button id="tourBtn" class="pill" type="button">🎬 ながめる</button>
+      <button id="drillBtn" class="pill" type="button">✏️ ドリル</button>
       <button id="trainBtn" class="pill" type="button">🚃 でんしゃ</button>
     </div>
     <div id="build" hidden>
@@ -106,11 +106,14 @@
 <button id="eyeBack" type="button" hidden>↩ もとに もどす</button>
 <div id="tourHint" role="status" hidden><b></b><span>がめんを タップすると もどるよ</span></div>
 
+<div id="lost" role="alert" hidden><div><b>🔧 がめんを なおして いるよ</b><p></p><button type="button">もういちど ひらく</button></div></div>
+
 <div id="modal" hidden><div id="card" role="dialog" aria-modal="true"></div></div>
 
 <div id="start">
   <div class="logo">🚉</div>
   <h1>えきジオラマ</h1>
+  <p class="sub">ぼくの ちいさな えきづくり</p>
   <p>きみは「みならい えきちょう」。<br>みんなが えがおに なる えきを つくろう！</p>
   <button id="startBtn" type="button" disabled>じゅんびちゅう…</button>
 </div>

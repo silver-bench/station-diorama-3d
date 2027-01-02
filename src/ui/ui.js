@@ -1,9 +1,10 @@
 import { timeText } from "../core/sim/quests.js";
-import { SUBJECTS } from "./texts.js";
-import { el } from "./dom.js";
+import { QUALITIES, SUBJECTS } from "./texts.js";
+import { el, setText } from "./dom.js";
 import { kanjiBook, kanjiStamp } from "./kanjiCard.js";
 import { questBody } from "./questCard.js";
 import { reportBody } from "./reportCard.js";
+import { capFace, castFace, drillPicker, goalList } from "./officeCard.js";
 import { levelPicker } from "./levelCard.js";
 import { trainPicker } from "./trainCard.js";
 
@@ -32,13 +33,14 @@ export class UI {
     $("dailyBtn").onclick = () => handlers.daily();
     $("finishBtn").onclick = () => handlers.finish();
     $("rushBtn").onclick = () => handlers.rush();
-    $("tourBtn").onclick = () => handlers.tour();
+    $("drillBtn").onclick = () => handlers.drill();
+    $("lost").querySelector("button").onclick = () => location.reload();
     $("bookBtn").onclick = () => handlers.book();
     $("trainBtn").onclick = () => handlers.trains();
     $("coachNext").onclick = () => handlers.coachNext();
     $("coachSkip").onclick = () => handlers.coachSkip();
     for (const b of $("groups").children) b.onclick = () => handlers.group(b.dataset.group);
-    $("master").onclick = () => handlers.advise();
+    $("master").onclick = () => handlers.office();
     // iPad のページ拡大を止める。
     document.addEventListener("gesturestart", (e) => e.preventDefault());
     // 文字の入力らんでは、はりつけのメニューを使えるようにする。
@@ -87,7 +89,7 @@ export class UI {
     $("coach").hidden = !coach;
     if (!coach) return;
     $("coachStep").textContent = `${coach.no}/${coach.total}`;
-    $("coachText").textContent = coach.text;
+    setText($("coachText"), coach.text);
     $("coachNext").hidden = !coach.next;
     $("coachNext").textContent = coach.next ?? "";
     const e = target && document.querySelector(target);
@@ -101,7 +103,10 @@ export class UI {
     for (const { b, cost, part } of this.parts.values()) {
       const locked = !canUse(part.unlock);
       b.classList.toggle("locked", locked);
-      b.querySelector("span").textContent = locked ? `🔒 ${this.config.ranks[part.unlock].name.split(" ").at(-1)}` : cost ? `🪙${cost}` : "ただ";
+      const high = !locked && (part.span ?? 1) - 1 > openTop; // 上の階まで つづくパーツ（かいだん など）は、その階が使えるようになってから
+      if (high) b.classList.add("locked");
+      const at = high ? this.config.floors.find((f) => f.level > openTop).unlock : part.unlock;
+      setText(b.querySelector("span"), locked || high ? `🔒 ${this.config.ranks[at].short}` : cost ? `🪙${cost}` : "ただ");
     }
     for (const b of $("floors").children) b.classList.toggle("locked", Number(b.dataset.view) > openTop);
   }
@@ -111,7 +116,6 @@ export class UI {
   setMode(mode) {
     for (const b of document.querySelectorAll("#modes button")) b.setAttribute("aria-pressed", b.dataset.mode === mode);
     $("build").hidden = mode !== "place";
-    $("tourBtn").hidden = mode !== "look";
     $("quick").hidden = mode === "place";
   }
 
@@ -136,7 +140,7 @@ export class UI {
     const e = $("cost");
     e.hidden = !c;
     if (!c) return;
-    e.textContent = c.text;
+    setText(e, c.text);
     e.className = c.ok ? "" : "bad";
     const w = e.offsetWidth / 2 + 6;
     e.style.left = `${Math.max(w, Math.min(innerWidth - w, c.x))}px`;
@@ -219,10 +223,10 @@ export class UI {
   setProgress(p) {
     this.number("coins", p.coins);
     this.number("smiles", p.smiles);
-    $("rank").textContent = p.rankName;
+    $("rankName").textContent = p.rankName;
     const from = this.config.ranks[p.rank].min, next = p.nextRank;
     $("bar").firstElementChild.style.width = `${next ? ((p.smiles - from) / (next.min - from)) * 100 : 100}%`;
-    $("coachCoins").textContent = `🪙${p.coins}`;
+    setText($("coachCoins"), `🪙${p.coins}`);
     $("nextText").textContent = next ? `あと ${next.min - p.smiles}えがおで しょうしん！` : "さいこうの えきちょう！";
     $("day").textContent = `${p.day}にちめ${p.dayDone ? " 🌙" : ""}`;
     $("trainDots").dataset.text = `🚃${p.trains}/${p.dayTrains}`; // せまい画面では、数字だけを出す
@@ -242,7 +246,7 @@ export class UI {
   say(text) {
     if (!text) return;
     this.lastWords = text;
-    $("masterText").textContent = text;
+    $("masterText").replaceChildren(el("span", { textContent: text })); // 3行まで。つづきは えきちょうしつで
     $("master").classList.remove("quiet"); // つぎのことばが来るまで、出したままにする
     this.placeRush();
     if ($("toast").classList.contains("on")) this.placeToast(); // 師匠の文が長くなると重なるため
@@ -251,7 +255,7 @@ export class UI {
   /** 画面の上の短いお知らせ。kind は "good"（置けた）か "bad"（置けない）。 */
   toast(text, kind = "") {
     const t = $("toast");
-    t.textContent = text;
+    setText(t, text);
     t.className = `on ${kind}`;
     this.placeToast();
     clearTimeout(this.toastTimer);
@@ -313,9 +317,40 @@ export class UI {
     row.lastElementChild.focus({ preventScroll: true });
   }
 
-  /** 師匠のことば。face を渡すと、お客さんのことばになる。 */
-  talk(text, face = null) {
-    return el("div", { className: "talk" }, el("span", { className: "face" }, ...(face ? [face] : ["👴", el("i", { textContent: "🧢" })])), el("p", { textContent: text }));
+  /** 師匠のことば。face（文字か、部品の配列）を渡すと、その人のことばになる。name は、ふきだしの上の名前。 */
+  talk(text, face = null, name = null) {
+    return el("div", { className: "talk" }, el("span", { className: "face" }, ...(face ? [face].flat() : castFace("socho"))),
+      el("div", {}, ...(name ? [el("small", { className: "who", textContent: name })] : []), el("p", { textContent: text })));
+  }
+
+  /** 問題のカードに渡す、共通の道具。 */
+  tools(answer, solved) { return { answer, solved, cast: this.cast, talk: (...a) => this.talk(...a) }; }
+
+  /** 絵が消えたときのお知らせ。"wait"（なおるのを待つ）/ "reload"（読み直すボタン）/ null（なおった）。 */
+  setLost(state) {
+    const e = $("lost");
+    e.hidden = !state;
+    e.querySelector("p").textContent = state === "reload" ? "ボタンを おしてね。えきは ほぞん して あるよ。" : "すこし まってね。えきは ほぞん して あるよ。";
+    e.querySelector("button").hidden = state !== "reload";
+  }
+
+  // ---- えきちょうしつ・こくごドリル ----
+
+  /** 師匠の部屋。advice は おすすめ、goals は goalList() の中身。"drill" か null を返す。 */
+  office(advice, goals) {
+    const again = this.lastWords && this.lastWords !== advice ? el("p", { className: "again", textContent: `さっきの はなし：「${this.lastWords}」`, hidden: true }) : null;
+    const buttons = [{ label: "✏️ こくごドリル", value: "drill", style: "wide" }];
+    if (again) buttons.push({ label: "🔁 もういちど きく", style: "wide", onclick: () => { again.hidden = !again.hidden; again.scrollIntoView({ block: "nearest" }); } });
+    return this.modal([el("h2", { textContent: "🚉 えきちょうしつ" }), this.talk(advice, null, "そうえきちょう"), ...(again ? [again] : []), el("h3", { textContent: "きょうの もくひょう" }), goalList(goals)],
+      [...buttons, { label: "とじる", value: null, style: "plain" }]);
+  }
+
+  /** 単元をえらぶ。topic（おまかせは null）を入れた { topic } か、とじたら null を返す。 */
+  drillMenu(rows, info) {
+    const done = this.modal([], [{ label: "とじる", value: null, style: "plain" }]), m = this.modals.at(-1);
+    m.body = drillPicker(rows, info, (topic) => { this.modals.shift(); this.showModal(); m.resolve({ topic }); });
+    if (this.modals[0] === m) this.showModal();
+    return done;
   }
 
   // ---- 接客イベント ----
@@ -327,7 +362,7 @@ export class UI {
     const solved = (result) => {
       m.body = [
         el("div", { className: "big", textContent: "😊🎉" }), el("h2", { textContent: "せいかい！ ありがとう！" }),
-        el("p", { className: "reward", textContent: `🪙＋${result.coins}　😊＋${result.smiles}` }),
+        this.reward(result.coins, result.smiles),
         ...(result.reduced ? [el("p", { className: "retry", textContent: "1かいで せいかいすると、コインが もっと もらえるよ！" })] : []),
         ...(result.stamp ? [kanjiStamp(result.stamp)] : []),
         ...(result.needsElevator ? [this.talk("この えきには まだ エレベーターが ないんだ。エレベーターを おいて あげよう！ つぎの もくひょうに したよ。")] : []),
@@ -335,43 +370,52 @@ export class UI {
       m.buttons = [{ label: "どういたしまして！", value: result }];
       this.showModal();
     };
-    m.body = questBody(quest, type, { answer, solved, talk: (text, face) => this.talk(text, face) });
+    m.body = questBody(quest, type, this.tools(answer, solved));
     if (this.modals[0] === m) this.showModal();
     return done;
   }
 
+  /** おしごとラッシュ。 */
+  rush(next, answer) { return this.series({ icon: "🔔", title: "おしごとラッシュ", clear: "ラッシュ クリア！" }, next, answer); }
+
+  /** こくごドリル。とちゅうの正解でも、コインを見せる。 */
+  drill(next, answer) { return this.series({ icon: "✏️", title: "こくごドリル", clear: "ドリル クリア！", each: true }, next, answer); }
+
   /**
-   * おしごとラッシュ。1枚のカードの中で、3問をつづけて出す。next() はいまの問題 { quest, no, total }、answer(value) は答え合わせ。
-   * 3問できたら結果を、「あとで」なら null を返す。
+   * 1枚のカードの中で、問題をつづけて出す。next() はいまの問題 { quest, no, total }、answer(value) は答え合わせ。
+   * 全部できたら結果を、「あとで」なら null を返す。
    */
-  rush(next, answer) {
+  series({ icon, title, clear, each }, next, answer) {
     const later = { label: "あとで", value: null, style: "plain" };
     const done = this.modal([], [later]);
     const m = this.modals.at(-1);
-    const steps = (no, total) => el("div", { className: "rushSteps" }, el("b", { textContent: `🔔 おしごとラッシュ ${no}／${total}` }),
+    const steps = (no, total) => el("div", { className: "rushSteps" }, el("b", { textContent: `${icon} ${title} ${no}／${total}` }),
       ...Array.from({ length: total }, (_, i) => el("i", { className: i < no - 1 ? "done" : i === no - 1 ? "now" : "" })));
     const draw = () => { if (this.modals[0] === m) this.showModal(); };
     const ask = () => {
       const { quest, no, total } = next();
-      m.body = [steps(no, total), ...questBody(quest, "normal", { answer, solved: (r) => solved(r, no, total), talk: (text, face) => this.talk(text, face) })];
+      m.body = [steps(no, total), ...questBody(quest, "normal", this.tools(answer, (r) => solved(r, no, total)))];
       m.buttons = [later];
       draw();
     };
     const solved = (result, no, total) => {
       const stamp = result.stamp ? [kanjiStamp(result.stamp)] : [];
       if (result.done) {
-        m.body = [el("div", { className: "big", textContent: "🎊🏅🎊" }), el("h2", { textContent: "ラッシュ クリア！" }), el("p", { className: "strong", textContent: "3もん ぜんぶ できたね！" }),
-          el("p", { className: "reward", textContent: `🪙＋${result.coins}　😊＋${result.smiles}` }), ...stamp];
+        m.body = [el("div", { className: "big", textContent: "🎊🏅🎊" }), el("h2", { textContent: clear }), el("p", { className: "strong", textContent: `${total}もん ぜんぶ できたね！${each ? `　1かいで せいかい ${result.first}もん` : ""}` }),
+          this.reward(each ? result.total : result.coins, result.smiles), ...stamp];
         m.buttons = [{ label: "やったー！", value: result }];
         return draw();
       }
-      m.body = [steps(no + 1, total), el("div", { className: "big", textContent: "⭕" }), el("h2", { textContent: "せいかい！" }), ...stamp];
+      m.body = [steps(no + 1, total), el("div", { className: "big", textContent: "⭕" }), el("h2", { textContent: "せいかい！" }), ...(each && result.coins ? [el("p", { className: "reward", textContent: `🪙＋${result.coins}` })] : []), ...stamp];
       m.buttons = [later, { label: "つぎの もんだいへ", onclick: ask }];
       draw();
     };
     ask();
     return done;
   }
+
+  /** もらった コインと えがお。1日の上限で えがおが増えなかったら、そう伝える。 */
+  reward(coins, smiles) { return el("p", { className: "reward" }, `🪙＋${coins}`, ...(smiles ? [`　😊＋${smiles}`] : [el("small", { textContent: "きょうの えがおは もう いっぱい！" })])); }
 
   // ---- かんじずかん・でんしゃを かえる ----
 
@@ -406,10 +450,16 @@ export class UI {
   }
 
   /** べんきょうの しかた。choose(id) で切りかえる。 */
-  study(current, choose) {
-    const buttons = SUBJECTS.map(([id, icon, name, text]) => {
+  study(current, choose) { return this.pick("📚 べんきょうの しかた", SUBJECTS, "subject", current, choose); }
+
+  /** がめんの きれいさ。 */
+  quality(current, choose) { return this.pick("🖼️ がめんの きれいさ", QUALITIES, "quality", current, choose); }
+
+  /** いくつかの中から、1つを えらぶ画面。rows は [id, 絵, 名前, 説明]。 */
+  pick(title, rows, key, current, choose) {
+    const buttons = rows.map(([id, icon, name, text]) => {
       const b = el("button", { type: "button" }, el("i", { textContent: icon }), el("b", { textContent: name }), el("small", { textContent: text }));
-      b.dataset.subject = id;
+      b.dataset[key] = id;
       b.setAttribute("aria-pressed", id === current);
       b.onclick = () => {
         if (!choose(id)) return;
@@ -417,12 +467,12 @@ export class UI {
       };
       return b;
     });
-    return this.modal([el("h2", { textContent: "📚 べんきょうの しかた" }), el("div", { className: "subjects" }, ...buttons)], [{ label: "とじる", value: null, style: "plain" }]);
+    return this.modal([el("h2", { textContent: title }), el("div", { className: "subjects" }, ...buttons)], [{ label: "とじる", value: null, style: "plain" }]);
   }
 
   // ---- メニューとデータひきつぎ ----
 
-  menu(muted, level) {
+  menu(muted, level, quality) {
     // 音は、ボタンの処理の中ですぐ切りかえる（iPad Safari では、あとからでは鳴らせない）。メニューは開いたまま。
     const mute = el("button", { type: "button", id: "muteBtn", className: "pill", onclick: () => this.on.mute() });
     const done = this.modal(
@@ -432,6 +482,8 @@ export class UI {
         { label: `🎓 むずかしさ（Lv.${level}）`, value: "level", style: "wide" },
         { label: "📚 べんきょうの しかた", value: "study", style: "wide" },
         { label: "🚃 でんしゃを かえる", value: "trains", style: "wide" },
+        { label: "🎬 ながめる", value: "tour", style: "wide" },
+        { label: `🖼️ がめんの きれいさ（${quality}）`, value: "quality", style: "wide" },
         { label: "🎥 カメラを なおす", value: "home", style: "wide" },
         { label: "📋 データを うつす", value: "transfer", style: "wide" },
         { label: "🌱 さいしょから", value: "reset", style: "wide" },
@@ -489,7 +541,7 @@ export class UI {
   /** news は、新しくできるようになったこと。 */
   rankUp(name, comment, news = []) {
     return this.modal(
-      [el("div", { className: "big", textContent: "🎉🎖️🎉" }), el("h2", { textContent: `「${name}」に しょうしん！` }),
+      [el("div", { className: "big" }, "🎉", el("span", { className: "me" }, ...capFace("👦")), "🎉"), el("h2", { textContent: `「${name}」に しょうしん！` }),
         el("p", { className: "strong", textContent: "🚧 こうじが おわって、えきが ひろがったよ！" }),
         ...(news.length ? [el("ul", { className: "unlocks" }, ...news.map((text) => el("li", { textContent: text })))] : []), this.talk(comment)],
       [{ label: "やったー！", value: true }],
@@ -500,7 +552,7 @@ export class UI {
   lastTrain(report, comment) {
     return this.modal(
       [el("h2", { textContent: "🌙 しゅうでん が でたよ！" }), el("p", { className: "strong", textContent: "きょうの えいぎょうは おしまい" }),
-        reportBody(report, this.catalog), this.talk(comment)],
+        reportBody(report, this.catalog, this.nameOf), this.talk(comment)],
       [{ label: "🔨 よるの こうじへ", value: true }],
     );
   }
@@ -509,8 +561,9 @@ export class UI {
   finished(report, comment) {
     const [h, m] = report.finished.time.split(":").map(Number);
     return this.modal(
-      [el("h2", { textContent: "🌙 きょうも おつかれさま！" }), el("p", { className: "strong", textContent: `${timeText({ h, m })}に じぶんで おわれたよ！` }),
-        reportBody(report, this.catalog), this.talk(comment)],
+      [el("h2", { textContent: "🌙 きょうも おつかれさま！" }), el("p", { className: "strong", textContent: `${h >= 17 ? "よる " : h >= 12 ? "ごご " : "ごぜん "}${timeText({ h: h > 12 ? h - 12 : h, m })}に じぶんで おわれたよ！` }),
+        ...(report.finished.early ? [el("p", { className: "early", textContent: `🌟 7じ 30ぷん までに、30ぷん いないで おわれたね！ あしたの あさ ${this.config.daily.finishBonus + this.config.daily.earlyBonus}コイン！` })] : []),
+        reportBody(report, this.catalog, this.nameOf), this.talk(comment)],
       [{ label: "おやすみなさい", value: true }],
     );
   }
@@ -535,7 +588,7 @@ export class UI {
       b.dataset.claim = id;
       const draw = (done) => {
         b.disabled = done;
-        b.lastChild.textContent = done ? "✅" : `+${coins}🪙`;
+        setText(b.lastChild, done ? "✅" : `+${coins}🪙`);
       };
       b.onclick = () => { if (on.claim(id)) draw(true); };
       draw(claimed.has(id));

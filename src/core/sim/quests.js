@@ -53,7 +53,7 @@ export const baseReward = (config, quest) => rewardFor(config.quest.coins[quest.
 // ---- 1. とけい ----
 
 /** 「5ふん」「30ぷん」。0・1・3・4・6・8 でおわる分は「ぷん」と読む。 */
-export const minuteText = (m) => `${m}${[0, 1, 3, 4, 6, 8].includes(m % 10) ? "ぷん" : "ふん"}`;
+export const minuteText = (m) => `${m}${m && [0, 1, 3, 4, 6, 8].includes(m % 10) ? "ぷん" : "ふん"}`;
 export function timeText({ h, m }) { return m ? `${h}じ ${minuteText(m)}` : `${h}じ`; }
 const addMinutes = ({ h, m }, n) => {
   const t = ((h % 12) * 60 + m + n + 720) % 720;

@@ -1,5 +1,5 @@
-// 3つの画面サイズで実際に遊んで確かめる。 使い方: npm run e2e（全部） / npm run e2e -- iphone-day（下の ALL から選ぶ）
-// pc・iphone・ipad は配置・削除・音・ひきつぎ、-day は報告・夜・次の日・昇進・広い駅、-new は図鑑・ラッシュ・車両・むずかしさ、-lines は4つの路線・LRTの向き・3F・かんしょう、-tut は更地のチュートリアル・確認ダイアログ・国語の問題、fps は速さだけを1画面ずつ測る。
+// 5つの画面サイズで実際に遊んで確かめる。 使い方: npm run e2e（全部） / npm run e2e -- iphone-day（下の ALL から選ぶ）
+// 画面は pc・iphone・ipad・fire（Fire HD 10 横）・firev（同 縦）。何もつけなければ配置・削除・音・ひきつぎ、-day は報告・夜・次の日・昇進・広い駅、-new は図鑑・ラッシュ・車両・むずかしさ、-lines は4つの路線・LRTの向き・3F・かんしょう、-tut は更地のチュートリアル・確認ダイアログ・国語の問題、-drill は えきちょうしつ・ドリル・じかんの ボーナス・画質・絵が消えたとき、fps は速さだけを1画面ずつ測る。
 // 1つずつ別々に起動すれば、同時に走らせられる（ポートとレポートは分かれる）。ただし FPS は低めに出るので、fps だけは単独で走らせる。
 // ブラウザは PC に入っている Edge を使う（BROWSER_CHANNEL=chrome で変更できる）。
 import { spawn } from "node:child_process";
@@ -7,7 +7,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-const ALL = ["pc", "iphone", "ipad", "pc-day", "iphone-day", "ipad-day", "pc-new", "iphone-new", "ipad-new", "pc-lines", "iphone-lines", "ipad-lines", "pc-tut", "iphone-tut", "ipad-tut", "common", "fps"];
+const ALL = [...["", "-day", "-new", "-lines", "-tut", "-drill"].flatMap((flow) => ["pc", "iphone", "ipad", "fire", "firev"].map((v) => v + flow)), "common", "fps"];
 const only = process.argv.slice(2);
 if (only.some((n) => !ALL.includes(n))) throw new Error(`使えるのは ${ALL.join(" / ")}`);
 const wants = (name) => !only.length || only.includes(name);
@@ -15,10 +15,13 @@ const PORT = 8931 + (only.length ? 1 + ALL.indexOf(only[0]) : 0);
 const BASE = `http://localhost:${PORT}/`;
 const shots = new URL("../tmp_shots/", import.meta.url);
 const shot = (page, name) => page.screenshot({ path: fileURLToPath(new URL(`${name}.png`, shots)) });
+const SILK = "Mozilla/5.0 (Linux; Android 11; KFTUWI) AppleWebKit/537.36 (KHTML, like Gecko) Silk/120.1.1 like Chrome/120.0.0.0 Safari/537.36";
 const VIEWPORTS = [
   { name: "pc", viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 },
   { name: "iphone", viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true },
   { name: "ipad", viewport: { width: 1024, height: 768 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
+  { name: "fire", viewport: { width: 1280, height: 740 }, deviceScaleFactor: 1.5, hasTouch: true, isMobile: true, userAgent: SILK },
+  { name: "firev", viewport: { width: 800, height: 1220 }, deviceScaleFactor: 1.5, hasTouch: true, isMobile: true, userAgent: SILK },
 ];
 
 const reportFile = new URL(`report${only.map((n) => `-${n}`).join("")}.json`, shots);
@@ -51,6 +54,7 @@ async function open(options, query = "?debug=1&preset=1") {
   page.on("requestfailed", (r) => { if (!r.url().startsWith("data:")) report.httpErrors.push(`${options.name}: failed ${r.url()}`); });
   await page.goto(BASE + query);
   await page.waitForSelector("#startBtn:not([disabled])", { timeout: 60000 });
+  await page.waitForFunction(() => !window.game || window.game.study.packs.size >= 10, null, { timeout: 20000 }); // 問題パックは、画面が出てから読む
   return { context, page };
 }
 
@@ -71,8 +75,8 @@ async function measure(page, seconds = 5) {
 /** 画面の外にはみ出した、または重なったボタン。 */
 const layoutProblems = (page) => page.evaluate(async () => {
   await Promise.all(document.getElementById("rushBtn").getAnimations().map((a) => a.finished.catch(() => {}))); // 横から出てくる途中では測らない
-  const boxes = [...document.querySelectorAll("#hud button, #coach .talkbox, #coach button, #facing, #status, #master, #eyeBack, #toast.on, #testBtn, #news")]
-    .filter((e) => e.getClientRects().length && !e.closest("#cards"))
+  const boxes = [...document.querySelectorAll("#hud button, #coach .talkbox, #coach button, #facing, #status, #master, #eyeBack, #toast.on, #debugHud, #news")]
+    .filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== "hidden" && !e.closest("#cards"))
     .map((e) => ({ e, name: e.id || e.dataset.mode || e.dataset.view || e.className, r: e.getBoundingClientRect() }));
   const out = boxes.filter(({ r }) => r.left < 0 || r.top < 0 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1).map((b) => `はみ出し ${b.name}`);
   for (let i = 0; i < boxes.length; i++) {
@@ -295,6 +299,7 @@ const cardProblems = (page) => page.evaluate(() => {
   if (c.left < 0 || c.top < 0 || c.right > innerWidth || c.bottom > innerHeight) out.push("カードが画面の外");
   if (card.scrollWidth > card.clientWidth + 1) out.push("カードの横はみ出し");
   for (const e of card.querySelectorAll("button, textarea, p, h2, h3")) {
+    if (!e.getClientRects().length) continue;
     const r = e.getBoundingClientRect();
     if (r.left < c.left || r.right > c.right || e.scrollWidth > e.clientWidth + 1) out.push(`はみ出し ${e.textContent.slice(0, 12)}`);
   }
@@ -597,7 +602,7 @@ async function learnFlow(page, options, result) {
   await press(page, options, '[data-level="10"]');
   await card("59-level");
   const level = await page.evaluate(() => [document.querySelectorAll(".levels button").length, document.querySelector('.levels [aria-pressed="true"]').dataset.level, JSON.parse(localStorage.getItem("station-diorama-3d/save")).settings.level, document.querySelector(".levelInfo").textContent]);
-  check(`${name}: むずかしさ Lv.1〜10 をえらぶと、すぐに保存される`, level[0] === 10 && level[1] === "10" && level[2] === 10 && level[3].includes("＋70〜80") && level[3].includes("＋180"), JSON.stringify(level));
+  check(`${name}: むずかしさ Lv.1〜10 をえらぶと、すぐに保存される`, level[0] === 10 && level[1] === "10" && level[2] === 10 && level[3].includes("＋40〜80") && level[3].includes("＋180"), JSON.stringify(level));
   await modalButton(page, options, "とじる");
   for (const kind of ["stock", "family", "seats", "clock", "count", "change", "lost"]) {
     const before = await page.evaluate((kind) => { const g = window.game, p = g.sim.service.start(kind, true); g.dayEnding = false; g.openQuest(p); return g.progress.coins; }, kind);
@@ -624,7 +629,7 @@ async function learnFlow(page, options, result) {
   const before = (await stateOf(page)).rows;
   await tapCell(page, options, 9, 12);
   let s = await stateOf(page);
-  check(`${name}: まだの線路は、わけを言って置かない`, s.rows === before && s.toast.includes("じょやく"), s.toast);
+  check(`${name}: まだの線路は、わけを言って置かない`, s.rows === before && s.toast.includes("ふく えきちょう"), s.toast);
   await press(page, options, '#floors [data-view="2"]');
   s = await stateOf(page);
   check(`${name}: まだの 3F は、わけを言って切りかえない`, s.toast.includes("3F") && (await page.evaluate(() => window.game.viewMode)) === "all", s.toast);
@@ -742,7 +747,9 @@ async function linesFlow(page, options, result) {
   for (const [kind, label] of [["orbit", "ぐるっと"], ["chase", "おいかける"]]) {
     await page.evaluate(() => window.game.home());
     const from = await eye();
-    await press(page, options, "#tourBtn");
+    await press(page, options, "#menuBtn");
+    await page.waitForTimeout(300);
+    await press(page, options, '#card button:has-text("ながめる")');
     await page.waitForTimeout(300);
     if (kind === "orbit") await shot(page, `${name}-63-tour-menu`);
     await press(page, options, `#card button:has-text("${label}")`);
@@ -836,10 +843,11 @@ async function tutorialFlow(page, options, result) {
   await page.waitForTimeout(2500);
   await screen("81-tut-done");
   await press(page, options, "#master");
-  await page.waitForTimeout(600);
-  const advice = await page.textContent("#masterText");
+  await card("81b-office");
+  const advice = await page.textContent("#card .talk p");
+  await modalButton(page, options, "とじる");
   await page.waitForTimeout(10000);
-  check(`${name}: 師匠をタップすると、おすすめを聞ける。9秒たっても残る`, advice.length > 5 && (await page.textContent("#masterText")).length > 5 && (await page.evaluate(() => !document.getElementById("master").classList.contains("quiet"))), advice);
+  check(`${name}: 師匠をタップすると えきちょうしつ。おすすめを聞ける。ふきだしは9秒たっても残る`, advice.length > 5 && (await page.textContent("#masterText")).length > 5 && (await page.evaluate(() => !document.getElementById("master").classList.contains("quiet"))), advice);
   await screen("82-advice");
 
   // けすときの確認
@@ -870,15 +878,17 @@ async function tutorialFlow(page, options, result) {
   await card("87-trains");
   await modalButton(page, options, "とじる");
 
-  // 国語の4ジャンル
-  for (const id of ["g1_katakana", "g1_particles", "g1_opposites", "g1_notices"]) {
-    const coinsBefore = await page.evaluate((id) => { const g = window.game; g.settings.setLevel(id === "g1_notices" ? 7 : 1); const p = g.sim.service.start(`study:${id}`, true); g.openQuest(p); return g.progress.coins; }, id);
+  // 国語の全ジャンル（とちゅうで コインが へらないように、きょうの数は もどしておく）
+  const packs = await page.evaluate(() => [...window.game.study.packs.keys()]);
+  check(`${name}: 問題パックは10ジャンル`, packs.length === 10, packs.join());
+  for (const id of packs) {
+    const coinsBefore = await page.evaluate((id) => { const g = window.game; g.log.solved = 0; g.progress.smiles = 0; /* 昇進のお祝いが まざらないように */ g.settings.setLevel(id === "g1_notices" ? 7 : 1); const p = g.sim.service.start(`study:${id}`, true); g.openQuest(p); return g.progress.coins; }, id);
     await page.waitForSelector("#card .options");
     await card(`88-${id}`);
     const q = await page.evaluate(() => window.game.sim.service.waiting.find((p) => p.quest.data).quest.data);
-    await press(page, options, `[data-option="${(q.answer + 1) % q.options.length}"]`);
+    await answerStudy(page, options, q, false);
     await card(`89-${id}-hint`);
-    await press(page, options, `[data-option="${q.answer}"]`);
+    await answerStudy(page, options, q);
     await page.waitForSelector("#card .reward");
     const gained = (await coins()) - coinsBefore;
     const full = await page.evaluate(() => window.game.settings.level);
@@ -925,6 +935,138 @@ async function tutorialFlow(page, options, result) {
   check(`${name}: 「さいしょから」の前の駅に、もどせる`, (await page.evaluate(() => [window.game.map.placements.size, window.game.tutorial.active])).join() === `${old},false`);
   result.tutCards = [...new Set(cards)];
   check(`${name}: チュートリアルと新しいカードのはみ出しなし`, !cards.length, result.tutCards.join(" / "));
+}
+
+/** 国語の問題に答える。ならべかえは、ことばを順に押す。 */
+async function answerStudy(page, options, q, ok = true) {
+  if (q.input !== "order") return press(page, options, `[data-option="${ok ? q.answer : (q.answer + 1) % q.options.length}"]`);
+  while (await page.locator(".order .line button").count()) await press(page, options, ".order .line button >> nth=0");
+  for (const w of ok ? q.answer[0] : q.words) await press(page, options, `.order .options [data-word="${w}"]`);
+  await press(page, options, "#checkOrder");
+}
+
+/** えきちょうしつ → こくごドリル → レポート → じかんないに おわって朝のボーナス → 画質 → 絵が消えて もどる。 */
+async function drillFlow(page, options, result) {
+  const { name } = options, cards = [];
+  const card = async (file) => { await page.waitForTimeout(350); await shot(page, `${name}-${file}`); cards.push(...(await cardProblems(page)).map((p) => `${file} ${p}`)); };
+  const info = () => page.evaluate(() => { const { progress, log, daily } = window.game; return { coins: progress.coins, smiles: progress.smiles, solved: log.solved, weak: log.weak.length, played: daily.played }; });
+  await hideHud(page, true);
+  await page.evaluate(() => { const g = window.game; g.sim.service.plan = []; g.dayEnding = true; });
+  check(`${name}: 画質は、Fire なら「ふつう」、ほかは「きれい」から`, (await page.evaluate(() => window.game.quality.level)) === (name.startsWith("fire") ? "mid" : "high"));
+  await page.evaluate(() => window.game.say("play_soon", {}, true));
+  await page.waitForTimeout(300);
+  result.layout.push(...(await layoutProblems(page)));
+  await shot(page, `${name}-100-look`);
+
+  // えきちょうしつ
+  await press(page, options, "#master");
+  await card("101-office");
+  check(`${name}: えきちょうしつに、おすすめ・もくひょう・あそんだ じかん`, /しょうしん.*きょうの えがお.*あそんだ じかん/s.test(await page.textContent("#card")), await page.textContent("#card"));
+  await modalButton(page, options, "もういちど きく");
+  check(`${name}: 「もういちど きく」で、さっきの はなしが出る`, (await page.textContent(".again")).includes("30ぷん"));
+  await card("102-again");
+  await modalButton(page, options, "こくごドリル");
+  await card("103-drill-menu");
+  check(`${name}: ドリルは おまかせ＋かんじ＋10ジャンル`, (await page.locator(".drills button").count()) === 12);
+
+  // 1セット（1問めは、1回まちがえる）。まちがえた問題は、つぎのセットで先に出る
+  const before = await info();
+  await press(page, options, '[data-topic="study:g1_word_order"]');
+  let paid = 0;
+  for (let i = 0; i < 5; i++) {
+    const q = await page.evaluate(() => window.game.sim.drill.open().quest);
+    if (i === 0) { await card("104-order"); await answerStudy(page, options, q, false); await card("105-order-hint"); }
+    await answerStudy(page, options, q);
+    await page.waitForTimeout(200);
+    if (i === 1) await card("106-drill-ok");
+    if (i < 4) await modalButton(page, options, "つぎの もんだいへ");
+  }
+  await card("107-drill-clear");
+  const after = await info();
+  paid = after.coins - before.coins;
+  check(`${name}: 1セット5問で、コインと えがお+2`, after.solved === before.solved + 5 && paid >= 50 && paid <= 150 && after.smiles === before.smiles + 2 && after.weak === 1, JSON.stringify([before, after]));
+  await modalButton(page, options, "やったー");
+  await page.waitForTimeout(300);
+  await press(page, options, "#drillBtn");
+  await press(page, options, '[data-topic="mix"]');
+  check(`${name}: まちがえた問題が、つぎのドリルで先に出る`, await page.evaluate(() => window.game.sim.drill.open().quest.review === true));
+  await card("108-review");
+  await modalButton(page, options, "あとで");
+
+  // 上限とコインの減衰
+  const capped = await page.evaluate(() => { const g = window.game, l = g.log; g.progress.gain("guest", 99); g.progress.gain("study", 99); l.solved = 45; return [Object.values(g.progress.gained).join(), l.pay(40)]; });
+  check(`${name}: えがおは 1日30で いっぱい、41問めからは コイン0`, capped.join("/") === "10,20/0", capped.join("/"));
+  await page.waitForTimeout(600);
+  while (await page.evaluate(() => window.game.ui.modalOpen)) { await card("109-rankup"); await press(page, options, "#card .buttons button >> nth=-1"); await page.waitForTimeout(400); }
+  await press(page, options, "#drillBtn");
+  await card("110-drill-menu-full");
+  await modalButton(page, options, "とじる");
+
+  // よる 6じ、20ぷん あそんだところで おわる → つぎの日に +200
+  await page.clock.setFixedTime(new Date(2027, 0, 9, 18, 0));
+  await page.evaluate(() => { const g = window.game; g.daily.date = "2027-01-09"; g.daily.played = 20 * 60; g.dayEnding = false; g.debugNight(); });
+  await page.waitForSelector("#card .report");
+  await card("111-report");
+  const text = await page.textContent("#card .report");
+  check(`${name}: レポートに、こくごの正解数・1かいで せいかい・あした ふくしゅう`, /きょうの こくご 5もん・1かいで せいかい 4もん/.test(text) && text.includes("あした もういちど") && text.includes("20ぷん"), text);
+  await modalButton(page, options, "こうじへ");
+  await press(page, options, "#drillBtn"); // 夜でも できる
+  check(`${name}: 夜でも ドリルができる`, await page.isVisible(".drills"));
+  await modalButton(page, options, "とじる");
+  await press(page, options, "#finishBtn");
+  await card("112-finished");
+  check(`${name}: 7じ30ぷん・30ぷん いないなら、ほめて ボーナスを知らせる`, (await page.textContent("#card .early")).includes("200"));
+  await modalButton(page, options, "おやすみ");
+  const night = await info();
+  await page.clock.setFixedTime(new Date(2027, 0, 10, 8, 0));
+  await page.evaluate(() => window.game.checkDate());
+  await page.waitForSelector("#card table");
+  await card("113-morning");
+  check(`${name}: つぎの日の朝に +200`, (await info()).coins === night.coins + 200 && (await info()).played < 30, JSON.stringify([night, await info()]));
+  await modalButton(page, options, "えきを あける");
+  await page.evaluate(() => { const g = window.game; g.daily.played = 26 * 60; g.dayEnding = false; });
+  await page.waitForFunction(() => document.getElementById("masterText").textContent.includes("そろそろ 30ぷん"), null, { timeout: 8000 }).catch(() => {});
+  check(`${name}: 25ふん あそんだら、そろそろと知らせる`, (await page.textContent("#masterText")).includes("そろそろ 30ぷん"), await page.textContent("#masterText"));
+  await page.waitForTimeout(300);
+  result.layout.push(...(await layoutProblems(page)));
+
+  // 画質
+  await press(page, options, "#menuBtn");
+  await page.waitForTimeout(300);
+  await card("114-menu");
+  await press(page, options, '#card button:has-text("がめんの きれいさ")');
+  await card("115-quality");
+  const sizes = {};
+  for (const q of ["high", "mid", "low"]) {
+    await press(page, options, `[data-quality="${q}"]`);
+    await page.waitForTimeout(500);
+    sizes[q] = await page.evaluate(() => { const g = window.game; return [g.quality.level, g.renderer.domElement.width, g.world.sun.castShadow, g.settings.quality]; });
+  }
+  check(`${name}: 画質3だんかい。「かるい」は影なし`, ["high", "mid", "low"].every((q) => sizes[q][0] === q && sizes[q][3] === q) && sizes.mid[2] && !sizes.low[2] && sizes.high[1] >= sizes.mid[1] && sizes.mid[1] >= sizes.low[1], JSON.stringify(sizes));
+  await modalButton(page, options, "とじる");
+  await page.waitForTimeout(500);
+  await shot(page, `${name}-116-low`);
+  const slow = await page.evaluate(() => { const { quality: q } = window.game; q.choose("auto"); q.set("high"); const seen = []; for (let i = 0; i < 400; i++) if (q.tick(0.05)) seen.push(q.level); for (let i = 0; i < 400; i++) q.tick(0.016); return seen.join(); });
+  check(`${name}: 「じどう」は、おそいと1だんずつ下がり、はやければ そのまま`, slow === "mid,low", slow);
+  await page.evaluate(() => { const g = window.game; g.settings.setQuality("auto"); g.quality.choose("auto"); });
+
+  // 絵が消えたとき（3回くり返しても、もどる）
+  const clock = () => page.evaluate(() => window.game.sim.time);
+  for (let i = 0; i < 3; i++) {
+    await page.evaluate(() => { window.gone ??= window.game.renderer.getContext().getExtension("WEBGL_lose_context"); window.gone.loseContext(); });
+    await page.waitForSelector("#lost", { timeout: 5000 });
+    const a = await clock();
+    await page.waitForTimeout(i ? 300 : 5300);
+    if (!i) { await shot(page, `${name}-117-lost`); check(`${name}: 絵が消えたら時間が止まり、5秒で読み直すボタン`, (await clock()) === a && (await page.isVisible("#lost button"))); }
+    await page.evaluate(() => window.gone.restoreContext());
+    await page.waitForSelector("#lost", { state: "hidden", timeout: 5000 });
+    await page.waitForTimeout(700);
+    check(`${name}: 絵が もどって、ゲームがつづく（${i + 1}かいめ）`, (await clock()) > a && !(await page.evaluate(() => window.game.renderer.getContext().isContextLost())), `${a} → ${await clock()}`);
+  }
+  await shot(page, `${name}-118-restored`);
+  check(`${name}: 1フレームも失敗していない`, !(await page.evaluate(() => window.game.errors)));
+  result.drillCards = [...new Set(cards)];
+  check(`${name}: ドリルと えきちょうしつの はみ出しなし`, !cards.length, result.drillCards.join(" / "));
 }
 
 /** 幅1マスの線路だったころのセーブを開く。電車がホームにめりこまず、来つづけること。 */
@@ -1047,7 +1189,7 @@ async function dayFlow(page, options, result) {
   await press(page, options, "#startBtn");
   await page.waitForSelector("#card h2");
   await card("24-morning");
-  check(`${name}: 日付が変わると朝になり、ボーナスが出る`, (await coins()) === c + (early ? 150 : 100) && (await page.textContent("#card")).includes("じぶんで おわれた ボーナス"), `${c} → ${await coins()}`);
+  check(`${name}: 日付が変わると朝になり、ボーナスが出る`, (await coins()) === c + (early ? 200 : 100) && (await page.textContent("#card")).includes("じぶんで おわれた ボーナス"), `${c} → ${await coins()}`);
   await modalButton(page, options, "えきを あける");
   check(`${name}: 次の日は、しんこくがまたできる`, await page.evaluate(() => !window.game.progress.dayDone && !window.game.daily.claimed.size && !window.game.daily.report));
   // 検証ボタンの「つぎのひへ」
@@ -1079,7 +1221,7 @@ async function areaFlow(page, options, result) {
   const before = await at();
   await promote(20, true);
   await shot(page, `${name}-26-area32x16`);
-  check(`${name}: えきいんで 32x16`, (await size()) === "32x16" && (await at()) === before);
+  check(`${name}: えきちょう ほさで 32x16`, (await size()) === "32x16" && (await at()) === before);
   await promote(50);
   await shot(page, `${name}-27-area32x24`);
   await promote(200);
@@ -1304,6 +1446,15 @@ try {
     await context.close();
   }
 
+  for (const options of VIEWPORTS.filter((v) => wants(`${v.name}-drill`))) {
+    const { context, page } = await open(options);
+    const result = (report.viewports[`${options.name}-drill`] = { layout: [] });
+    await press(page, options, "#startBtn");
+    await page.waitForTimeout(2500);
+    await drillFlow(page, options, result);
+    await context.close();
+  }
+
   for (const options of wants("fps") ? VIEWPORTS : []) {
     const { context, page } = await open(options);
     const result = (report.viewports[`${options.name}-fps`] = { layout: [] });
@@ -1318,6 +1469,9 @@ try {
     await page.waitForTimeout(3000);
     result.big = await measure(page, 4);
     check(`${options.name}: 単独で 60fps 以上`, result.all.fps >= 58 && result.big.fps >= 58, `ふつう ${result.all.fps} / 大きな駅 ${result.big.fps}`);
+    await page.evaluate(() => window.game.quality.choose("low"));
+    result.low = await measure(page, 2);
+    check(`${options.name}: 「かるい」は、いちばん大きな駅でも 70 コール以下`, result.low.callsMax <= 70, `最大 ${result.low.callsMax} / ${result.low.fps}fps`);
     await context.close();
   }
 
@@ -1329,6 +1483,19 @@ try {
 
   if (wants("common")) {
     await migrateFlow();
+    // いちど開けば、ネットが切れても開ける（sw.js）
+    {
+      const { context, page } = await open(VIEWPORTS[0], "?debug=1&preset=1&sw=1");
+      await page.waitForFunction(async () => { const c = await caches.open("station-diorama-3d-v1"); return (await c.keys()).length >= 60 && !!(await c.match(new URL("./", location.href).href)); }, null, { timeout: 30000, polling: 500 });
+      await page.waitForTimeout(1000);
+      const errors = [report.jsErrors.length, report.httpErrors.length];
+      await context.setOffline(true);
+      await page.reload();
+      const ok = await page.waitForSelector("#startBtn:not([disabled])", { timeout: 20000 }).then(() => page.waitForFunction(() => window.game.study.packs.size === 10, null, { timeout: 10000 })).then(() => true, () => false);
+      check("いちど開けば、ネットが切れても遊べる", ok, await page.textContent("#startBtn"));
+      report.jsErrors.length = errors[0]; report.httpErrors.length = errors[1]; // つながらない間の通信エラーは、ここでは数えない
+      await context.close();
+    }
     const { context, page } = await open(VIEWPORTS[0]);
     const icons = await page.evaluate(async () => {
       const manifest = await (await fetch("./manifest.webmanifest")).json();

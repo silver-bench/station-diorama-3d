@@ -269,7 +269,8 @@ export class TownView {
   update(night) {
     const { cars } = this.sim.traffic, count = new Map();
     let n = 0;
-    for (const c of cars) {
+    for (const [k, c] of cars.entries()) {
+      if (this.fewCars && k % 2 && c.kind !== "bus") continue; // かるい画質では、1台おき
       const mesh = this.cars.get(c.kind), i = count.get(c.kind) ?? 0, half = CARS[c.kind].length / 2;
       count.set(c.kind, i + 1);
       const front = this.roadY(c.z + c.dz * half * 0.7), back = this.roadY(c.z - c.dz * half * 0.7), pitch = Math.atan2(front - back, half * 1.4);

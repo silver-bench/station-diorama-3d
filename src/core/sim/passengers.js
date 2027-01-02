@@ -16,6 +16,7 @@ export class PassengerSystem {
     Object.assign(this, { map, nav, outside, trains, elevators, progress, bus, random });
     this.grid = map.grid;
     this.cfg = config.passenger;
+    this.limit = this.cfg.max; // いちどに駅にいる人数。かるい画質では減らす
     this.askTime = config.service.waitFor;
     this.shopRadius = config.shop.radius;
     this.reach = shopReach(map, nav, this.shopRadius);
@@ -118,7 +119,7 @@ export class PassengerSystem {
   do_depart(p, dt) { if (this.followWay(p, dt)) this.leave(p); }
 
   spawnAlighter(train, door) {
-    if (this.list.length >= this.cfg.max) return;
+    if (this.list.length >= this.limit) return;
     const c = this.grid.center(door.f, door.x, door.z);
     const p = this.create("alight", { f: door.f, x: door.x, z: door.z }, true, { x: c.x, y: c.y, z: c.z - door.side }, this.quiet() ? "normal" : null);
     p.state = "alight";
@@ -352,7 +353,7 @@ export class PassengerSystem {
     this.spawnT = this.rush > 0 ? 0.9 : this.cfg.spawnEvery * (0.7 + this.random() * 0.6);
     if (this.rush > 0) this.rush--;
     const boarders = this.list.filter((p) => p.kind === "board").length;
-    if (boarders >= this.cfg.maxBoarders || this.list.length >= this.cfg.max) return;
+    if (boarders >= this.cfg.maxBoarders || this.list.length >= this.limit) return;
     if (this.trains.waitSlots().length) this.spawnBoarder();
   }
 

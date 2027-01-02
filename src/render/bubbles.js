@@ -42,7 +42,13 @@ export function createCoinText(text, scale) {
   const mat = material(`coin|${text}`, 384, 128, (g) => {
     g.lineWidth = 16; g.lineJoin = "round"; g.strokeStyle = "#fff"; g.fillStyle = "#d97800";
     g.font = "bold 88px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
-    g.strokeText(text, 192, 66); g.fillText(text, 192, 66);
+    // 🪙 は、古い機械では文字がないので、丸い絵で描く
+    const coin = text.includes("🪙"), label = text.replace("🪙", ""), w = g.measureText(label).width, x = coin ? 192 - 44 : 192;
+    g.strokeText(label, x, 66); g.fillText(label, x, 66);
+    if (!coin) return;
+    const cx = x + w / 2 + 48;
+    for (const [r, color] of [[42, "#fff"], [35, "#d48a00"], [29, "#ffce3a"]]) { g.fillStyle = color; g.beginPath(); g.arc(cx, 64, r, 0, Math.PI * 2); g.fill(); }
+    g.fillStyle = "#d48a00"; g.fillRect(cx - 5, 48, 10, 32);
   });
   return sprite(mat, COIN_SIZE[0] * scale, COIN_SIZE[1] * scale);
 }

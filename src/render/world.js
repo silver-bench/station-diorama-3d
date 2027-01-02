@@ -16,8 +16,9 @@ export class World {
     this.grid = grid;
     this.maxArea = maxArea;
     const renderer = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }));
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.debug.checkShaderErrors = false; // 絵が消えるしゅんかんに調べると、three.js の中で止まるため
     renderer.shadowMap.enabled = true;
+    renderer.shadowMap.autoUpdate = false; // いつ描くかは beforeRender() が決める
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const scene = (this.scene = new THREE.Scene());
@@ -25,8 +26,6 @@ export class World {
     scene.fog = new THREE.Fog(DAY.sky, 55, 105);
     this.hemi = new THREE.HemisphereLight(DAY.hemiSky, DAY.hemiGround, DAY.hemi);
     this.sun = new THREE.DirectionalLight(DAY.sun, DAY.sunPower);
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.03;
     scene.add(this.hemi, this.sun, this.sun.target);
@@ -39,6 +38,24 @@ export class World {
     scene.add(this.ground, this.works, this.lines);
     this.night = 0; // いま
     this.nightTo = 0; // 目標
+    this.frames = 0;
+  }
+
+  /** 画質（render/quality.js の LEVELS の1つ）。あとで、画面の大きさを合わせ直すこと。 */
+  setQuality({ ratio, shadow, every }) {
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, ratio));
+    this.sun.castShadow = shadow > 0;
+    this.every = every;
+    this.frames = 0;
+    if (!shadow || this.sun.shadow.mapSize.x === shadow) return;
+    this.sun.shadow.mapSize.set(shadow, shadow);
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
+  }
+
+  /** 画面を描く直前に呼ぶ。影は every フレームに1回だけ描き直す。 */
+  beforeRender() {
+    if (this.frames++ % this.every === 0) this.renderer.shadowMap.needsUpdate = true;
   }
 
   // ---- 昼と夜 ----

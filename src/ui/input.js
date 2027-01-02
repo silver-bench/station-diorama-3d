@@ -1,6 +1,8 @@
 import * as THREE from "three";
 
 const TAP_MOVE = 12;
+const AFTER_MULTI = 150; // 2本指をはなした直後（ミリ秒）の指は、置く・消すに使わない
+const LONG_PRESS = 1200; // これより長くおさえた指は、タップにしない（持ったままの手が、ふれているだけのことが多い）
 const at = (e) => ({ x: e.clientX, y: e.clientY, touch: e.pointerType !== "mouse" });
 
 /**
@@ -15,11 +17,12 @@ export class PointerInput {
     this.ray = new THREE.Raycaster();
     this.active = new Map();
     this.multi = false;
+    this.multiAt = -1e9; // 2本指を、さいごに はなした時刻
 
     canvas.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
-      this.active.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: false });
-      if (this.active.size > 1) { this.multi = true; leave(); return; }
+      this.active.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: false, at: e.timeStamp });
+      if (this.active.size > 1 || (e.pointerType !== "mouse" && e.timeStamp - this.multiAt < AFTER_MULTI)) { this.multi = true; leave(); return; }
       this.multi = false;
       press(this.aim(e));
     });
@@ -33,7 +36,10 @@ export class PointerInput {
     canvas.addEventListener("pointerup", (e) => {
       const a = this.active.get(e.pointerId);
       this.active.delete(e.pointerId);
-      if (a && !this.multi) (a.moved ? drop : tap)(this.aim(e), at(e));
+      if (this.multi) this.multiAt = e.timeStamp;
+      if (!a || this.multi) return;
+      if (!a.moved && e.pointerType !== "mouse" && e.timeStamp - a.at > LONG_PRESS) return leave();
+      (a.moved ? drop : tap)(this.aim(e), at(e));
     });
     canvas.addEventListener("pointercancel", (e) => { this.active.delete(e.pointerId); leave(); });
     canvas.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") leave(); });
