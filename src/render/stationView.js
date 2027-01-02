@@ -196,7 +196,7 @@ export class StationView {
       const b = new Mesher(), y = grid.floorY(f);
       if (f === 0) this.drawBase(b);
       else this.drawViaduct(b, f);
-      const post = mat(f > 1 ? "#c9ced2" : "#d8d2c4"), w = f > 1 ? 0.42 : 0.3;
+      const post = mat(f > 1 ? "#c8c2b6" : "#d8d2c4"), w = f > 1 ? 0.42 : 0.3;
       for (const p of supports.posts) if (p.f === f) b.at(p.x - grid.originX, p.y0, p.z - grid.originZ).box(post, w, p.y1 - p.y0, w);
       for (const g of supports.beams) if (g.f === f) {
         b.at(g.x - grid.originX, g.y + 0.02 - g.h, (g.z0 + g.z1) / 2 - grid.originZ).box(post, 0.5, g.h, g.z1 - g.z0, 0, 0, 0, true);
@@ -208,6 +208,7 @@ export class StationView {
         b.box(mat("#fff0c4", { glow: -1 }), 0.2, 0.09, 0.62, 0, 2.77, 0.34, true);
       }
       for (const g of map.brokenRows()) if (g.f === f) for (const x of g.marks) this.drawGapMark(b, grid.worldX(x), y, grid.worldZ(g.z));
+      for (const r of f ? sim.town.high : sim.town.ground) if (r.f === f) this.drawWires(b, y - 1, grid.worldZ(r.z), f);
       for (const t of sim.trains.trains) {
         if (t.f !== f || sim.town.trams.some((o) => f === 0 && o.z === t.z)) continue; // LRT の外の軌道は townView.js
         for (const x of [-grid.originX - EXTEND / 2, grid.width - grid.originX + EXTEND / 2]) TRACKS[t.line]?.(b.at(x, y - 1, grid.worldZ(t.z)), EXTEND, false);
@@ -221,6 +222,16 @@ export class StationView {
     }
   }
 
+  /** 架線と架線柱。y は線路の底。柱は、道路と駅の床をさけて立てる。 */
+  drawWires(b, y, z, f) {
+    const { grid } = this, steel = mat("#8b8f8c"), wire = mat("#6d706d"), x0 = -grid.originX, x1 = x0 + grid.width, W = f ? 1.6 : 1.9;
+    b.at((x0 + x1) / 2, y, z).box(wire, grid.width + EXTEND * 2 - 2.6, 0.03, 0.03, 0, 3.78, 0, true).box(wire, grid.width + EXTEND * 2 - 2.6, 0.025, 0.025, 0, 4.15, 0, true);
+    for (const at of f ? [1, 7, 13] : [13]) for (const x of [x0 - at, x1 + at]) {
+      b.at(x, y, z).box(steel, 0.16, 4.7, 0.16, 0, 0, -W).box(steel, 0.09, 0.09, W + 0.5, 0, 4.3, -W / 2 + 0.25, true).box(steel, 0.06, 0.06, W, 0, 3.85, -W / 2, true);
+      b.box(mat("#e7e0d0"), 0.1, 0.18, 0.1, 0, 4.12, 0, true).box(steel, 0.05, 0.3, 0.05, 0, 3.8, 0, true);
+    }
+  }
+
   /** 線路がとぎれている端のマスの目印。黄色い枠と、下を指す矢印。駅の形に入れるので、描画の回数は増えない。 */
   drawGapMark(b, x, y, z) {
     const yellow = mat("#ffd400", { glow: 0.75 }), dark = mat("#26282b"), d = this.map.railHalf * 2 + 1;
@@ -231,7 +242,7 @@ export class StationView {
 
   /** 1F の床の下の土台。となり合うマスは、横につないで 1 つの箱にする。 */
   drawBase(b) {
-    const { grid, map } = this, m = mat("#aeb7bd");
+    const { grid, map } = this, m = mat("#b3aa9b");
     const height = (x, z) => (map.isFloor(0, x, z) ? 0.8 : map.isOpening(0, x, z) ? 1 : 0);
     for (let z = 0; z < grid.depth; z++) for (let x = 0; x < grid.width;) {
       const h = height(x, z), from = x;
@@ -242,7 +253,7 @@ export class StationView {
 
   /** 上の階の線路を受ける高架：線路の下の板、ホームのない側の防音壁、マップの外へのびる橋と柱。 */
   drawViaduct(b, f) {
-    const { grid, map, sim } = this, y = grid.floorY(f) - 1, slab = mat("#c3c9ce"), wall = mat("#e6eaec"), cap = mat("#9fb0bb"), face = mat("#d3d8db");
+    const { grid, map, sim } = this, y = grid.floorY(f) - 1, slab = mat("#c4beb2"), wall = mat("#dcd6c9"), cap = mat("#aaa498"), face = mat("#cec7ba");
     const WALL = 1.15;
     for (const pl of map.byBehavior("rail")) {
       if (pl.floor !== f) continue;

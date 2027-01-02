@@ -19,33 +19,33 @@ const ballast = ({ bed, stones, sleeper, rail, mark }) => (b, len, pebbles) => {
 
 /** 路面の線路。舗装の中に、みぞとレールがうまっている。 */
 function street(b, len) {
-  b.box(mat("#8d959b"), len, 0.24, RAIL.width);
-  b.box(mat("#a9b0b5"), len, 0.05, 1.05, 0, 0.24, 0);
+  b.box(mat("#908e88"), len, 0.24, RAIL.width);
+  b.box(mat("#aaa69c"), len, 0.05, 1.05, 0, 0.24, 0);
   for (const s of [-1, 1]) {
-    b.box(mat("#a9b0b5"), len, 0.05, 0.62, 0, 0.24, s * 1.05).box(mat("#f4f6f7"), len, 0.056, 0.08, 0, 0.24, s * 1.44);
+    b.box(mat("#aaa69c"), len, 0.05, 0.62, 0, 0.24, s * 1.05).box(mat("#f4f6f7"), len, 0.056, 0.08, 0, 0.24, s * 1.44);
     b.box(mat("#e3e9ed"), len, 0.06, 0.09, 0, 0.24, s * RAIL.gauge);
   }
   const n = Math.max(1, Math.round(len));
-  for (let i = 0; i < n; i++) b.box(mat("#939ba1"), 0.03, 0.054, 1.05, -len / 2 + (i + 0.5) * (len / n), 0.24, 0);
+  for (let i = 0; i < n; i++) b.box(mat("#96938b"), 0.03, 0.054, 1.05, -len / 2 + (i + 0.5) * (len / n), 0.24, 0);
 }
 
 /** しんかんせんのスラブ軌道。コンクリートの板が並ぶ。 */
 function slab(b, len) {
-  b.box(mat("#b9bfc4"), len, 0.1, RAIL.width);
+  b.box(mat("#b5b0a5"), len, 0.1, RAIL.width);
   const n = Math.max(1, Math.round(len / 2));
   for (let i = 0; i < n; i++) {
     const w = len / n, x = -len / 2 + (i + 0.5) * w;
-    b.box(mat("#dde1e4"), w - 0.1, 0.12, 2.1, x, 0.1, 0);
+    b.box(mat("#d8d3c8"), w - 0.1, 0.12, 2.1, x, 0.1, 0);
     for (const dx of [-w / 4, w / 4]) for (const z of [-RAIL.gauge, RAIL.gauge]) b.box(mat("#6d7a84"), 0.16, 0.03, 0.34, x + dx, 0.22, z);
   }
   for (const z of [-RAIL.gauge, RAIL.gauge]) b.box(mat("#f0f4f6"), len, 0.08, 0.1, 0, 0.24, z);
-  for (const s of [-1, 1]) b.box(mat("#2f7fd1"), len, 0.04, 0.1, 0, 0.1, s * 1.3);
+  for (const s of [-1, 1]) b.box(mat("#6b8ba3"), len, 0.04, 0.1, 0, 0.1, s * 1.3);
 }
 
 /** 路線ごとの線路の形。原点は底面の中心で、x の向きに長さ len。レールの上は、どれも y = RAIL.top。 */
 export const TRACKS = {
   rail_jr: ballast({ bed: C.ballast, stones: ["#bcb1a3", "#968a7d"], sleeper: C.sleeper, rail: "#d5dde3" }),
-  rail_tobu: ballast({ bed: "#b9bdbf", stones: ["#d6d9da", "#a0a6aa"], sleeper: "#eceae2", rail: "#dfe6ea", mark: "#c56a86" }),
+  rail_tobu: ballast({ bed: "#b9bdbf", stones: ["#d6d9da", "#a0a6aa"], sleeper: "#eceae2", rail: "#dfe6ea", mark: "#b0788a" }),
   rail_lrt: street,
   rail_shinkansen: slab,
 };

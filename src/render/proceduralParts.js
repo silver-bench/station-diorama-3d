@@ -7,22 +7,22 @@ import { TRACKS } from "./tracks.js";
 // 動く部品（ドアなど）は full のときだけ含める（アイコンとプレビュー用）。
 
 const tileMat = () => textureMat("tile", 128, 128, (g) => {
-  g.fillStyle = "#c9d0d4"; g.fillRect(0, 0, 128, 128);
-  for (const [x, y, c] of [[0, 0, "#edf0f1"], [1, 0, "#e4e8ea"], [0, 1, "#e2e6e8"], [1, 1, "#eceff0"]]) {
+  g.fillStyle = "#c9c0b1"; g.fillRect(0, 0, 128, 128);
+  for (const [x, y, c] of [[0, 0, "#e6dfd2"], [1, 0, "#ded6c8"], [0, 1, "#dcd4c5"], [1, 1, "#e4ddcf"]]) {
     g.fillStyle = c; g.fillRect(x * 64 + 2, y * 64 + 2, 60, 60);
   }
 });
 
 const tactileMat = () => textureMat("tactile", 128, 40, (g) => {
-  g.fillStyle = "#ffcc1f"; g.fillRect(0, 0, 128, 40);
+  g.fillStyle = "#e2b443"; g.fillRect(0, 0, 128, 40);
   for (let x = 0; x < 6; x++) for (let y = 0; y < 2; y++) {
-    g.fillStyle = "#d99c00"; g.beginPath(); g.arc(12 + x * 21, 11 + y * 19, 6, 0, 7); g.fill();
-    g.fillStyle = "#ffe27a"; g.beginPath(); g.arc(11 + x * 21, 10 + y * 19, 4, 0, 7); g.fill();
+    g.fillStyle = "#b98a2c"; g.beginPath(); g.arc(12 + x * 21, 11 + y * 19, 6, 0, 7); g.fill();
+    g.fillStyle = "#efd083"; g.beginPath(); g.arc(11 + x * 21, 10 + y * 19, 4, 0, 7); g.fill();
   }
 });
 
 export const wheelchairMat = () => textureMat("wheelchair", 128, 128, (g) => {
-  g.fillStyle = "#1c6fd0"; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = "#3f74a8"; g.fillRect(0, 0, 128, 128);
   g.strokeStyle = g.fillStyle = "#fff"; g.lineWidth = 9; g.lineCap = g.lineJoin = "round";
   g.beginPath(); g.arc(56, 24, 9, 0, 7); g.fill();
   g.beginPath(); g.moveTo(56, 40); g.lineTo(58, 70); g.lineTo(84, 70); g.lineTo(96, 100); g.lineTo(106, 96); g.stroke();
@@ -48,49 +48,51 @@ const PARTS = {
 
 
   fence_rail(b) {
-    for (const x of [-0.46, 0.46]) b.cyl(mat(C.steel), 0.035, 1.05, x, 0, 0.45);
-    for (const y of [0.55, 1.0]) b.bar(mat(C.steel), 0.03, [-0.5, y, 0.45], [0.5, y, 0.45]);
+    // 木の手すりと、すきとおった ガラスの板
+    b.box(mat(C.steelDark), 0.07, 1.0, 0.07, -0.46, 0, 0.45).box(mat(C.steelDark), 1, 0.07, 0.07, 0, 0.02, 0.45);
+    b.box(mat(C.wood), 1, 0.07, 0.11, 0, 0.99, 0.45);
+    b.box(mat(C.glass, { opacity: 0.32 }), 0.9, 0.8, 0.025, 0.03, 0.14, 0.45);
   },
 
   stairs_std(b, { floorHeight: H }) {
     const n = 15, run = 6 / n, rise = H / n;
     for (let i = 0; i < n; i++) {
       const top = (i + 1) * rise, h = Math.min(top, 0.62), z = 3 - (i + 0.5) * run;
-      b.box(mat(i % 2 ? "#dfe4e7" : "#cfd6da"), 1.9, h, run, 0, top - h, z);
-      b.box(mat("#ff9f43"), 1.9, 0.012, 0.07, 0, top, z + run / 2 - 0.035);
+      b.box(mat("#d3ccbf"), 1.9, h, run, 0, top - h, z).box(mat(i % 2 ? "#c39468" : "#b98a5e"), 1.86, 0.03, run - 0.02, 0, top - 0.005, z);
+      b.box(mat(C.yellow), 1.86, 0.014, 0.06, 0, top + 0.024, z + run / 2 - 0.035);
     }
     for (const x of [-0.95, 0.95]) {
-      for (const h of [0.5, 0.95]) b.bar(mat(C.steel), 0.035, [x, h + 0.2, 3], [x, H + h, -2.95]);
+      b.bar(mat(C.wood), 0.05, [x, 1.15, 3], [x, H + 0.95, -2.95], 6).bar(mat(C.steel), 0.025, [x, 0.7, 3], [x, H + 0.5, -2.95], 5);
       for (let i = 0; i <= 5; i++) {
         const z = 2.95 - i * 1.18, y = ((3 - z) / 6) * H;
-        b.cyl(mat(C.steel), 0.035, 1.05, x, y, z);
+        b.cyl(mat(C.steelDark), 0.035, 1.05, x, y, z, 6);
       }
     }
   },
 
   elevator_std(b, { floorHeight: H, floors, full }) {
     const top = (floors.length - 1) * H + 3;
-    for (const x of [-0.93, 0.93]) for (const z of [-0.93, 0.93]) b.box(mat(C.steel), 0.12, top, 0.12, x, 0, z);
+    for (const x of [-0.93, 0.93]) for (const z of [-0.93, 0.93]) b.box(mat(C.green), 0.12, top, 0.12, x, 0, z);
     const glass = mat(C.glass, { opacity: 0.32 });
     b.box(glass, 0.03, top, 1.76, -0.95, 0, 0).box(glass, 0.03, top, 1.76, 0.95, 0, 0).box(glass, 1.76, top, 0.03, 0, 0, -0.95);
-    b.box(mat(C.steelDark), 2, 0.16, 2, 0, top, 0);
+    b.box(mat(C.green), 2.06, 0.14, 2.06, 0, top, 0).box(mat(C.steelDark), 0.9, 0.22, 0.9, 0, top + 0.14, -0.2);
     floors.forEach((_, i) => {
       const y = i * H;
       b.box(mat(C.steel), 0.36, 2.2, 0.1, -0.7, y, 0.93).box(mat(C.steel), 0.36, 2.2, 0.1, 0.7, y, 0.93);
-      b.box(mat("#eef3f6"), 1.76, 0.75, 0.1, 0, y + 2.2, 0.93);
+      b.box(mat("#eee7da"), 1.76, 0.75, 0.1, 0, y + 2.2, 0.93);
       b.panel(wheelchairMat(), 0.62, 0.62, 0, y + 2.57, 0.99);
       if (i < floors.length - 1) b.box(glass, 1.76, H - 2.95, 0.03, 0, y + 2.95, 0.95);
       b.box(mat(C.steelDark), 1.9, 0.08, 0.06, 0, y - 0.08 + (i ? 0 : 0.08), 0.97);
     });
-    if (full) floors.forEach((_, i) => { for (const x of [-0.26, 0.26]) b.box(mat("#dce4ea"), 0.51, 2.2, 0.05, x, i * H, 0.9); });
+    if (full) floors.forEach((_, i) => { for (const x of [-0.26, 0.26]) b.box(mat("#d3cec3"), 0.51, 2.2, 0.05, x, i * H, 0.9); });
   },
 
   ticket_gate(b, { full }) {
     for (const s of [-1, 1]) {
       const x = s * 0.4;
-      b.box(mat("#d7dee3"), 0.18, 0.92, 1.8, x, 0, 0).box(mat(C.dark), 0.19, 0.1, 1.82, x, 0, 0);
-      b.box(mat("#f5f8fa"), 0.2, 0.05, 1.84, x, 0.92, 0);
-      for (const z of [-0.62, 0.62]) b.box(mat("#1a78e6", { glow: 0.55 }), 0.17, 0.05, 0.36, x, 0.97, z);
+      b.box(mat("#cfcabf"), 0.18, 0.92, 1.8, x, 0, 0).box(mat(C.dark), 0.19, 0.1, 1.82, x, 0, 0);
+      b.box(mat("#efe9dd"), 0.2, 0.05, 1.84, x, 0.92, 0);
+      for (const z of [-0.62, 0.62]) b.box(mat("#4b86b8", { glow: 0.55 }), 0.17, 0.05, 0.36, x, 0.97, z);
       b.box(mat(C.green, { glow: 0.5 }), 0.1, 0.16, 0.02, x, 0.6, 0.905).box(mat(C.green, { glow: 0.5 }), 0.1, 0.16, 0.02, x, 0.6, -0.905);
       if (full) b.box(mat(C.red), 0.3, 0.34, 0.05, s * 0.16, 0.45, 0);
     }
@@ -120,8 +122,8 @@ const PARTS = {
 
   ticket_machine(b) {
     b.box(mat(C.green), 0.9, 1.75, 0.6, 0, 0, -0.12).box(mat(C.dark), 0.92, 0.1, 0.62, 0, 0, -0.12);
-    b.panel(textMat("kippu", 256, 72, "#0c6b3e", "#fff", "きっぷ", 52), 0.84, 0.24, 0, 1.58, 0.185);
-    b.box(mat("#eef6f1"), 0.78, 0.72, 0.03, 0, 0.7, 0.18);
+    b.panel(textMat("kippu", 256, 72, "#2d6b4f", "#fff", "きっぷ", 52), 0.84, 0.24, 0, 1.58, 0.185);
+    b.box(mat("#e8e4d8"), 0.78, 0.72, 0.03, 0, 0.7, 0.18);
     b.panel(textureMat("screen", 128, 96, (g) => {
       g.fillStyle = "#bdf0ff"; g.fillRect(0, 0, 128, 96);
       ["#ff8f6b", "#ffd45c", "#6fd58c", "#6bb5ff", "#c59bff", "#ff9ecb"].forEach((c, i) => { g.fillStyle = c; g.fillRect(8 + (i % 3) * 39, 12 + Math.floor(i / 3) * 40, 33, 32); });
@@ -132,8 +134,8 @@ const PARTS = {
 
   station_exit(b) {
     for (const x of [-0.9, 0.9]) b.box(mat("#fff7e8"), 0.2, 2.35, 0.3, x, 0, 0).box(mat(C.wood), 0.26, 0.22, 0.36, x, 0, 0);
-    b.box(mat(C.green), 2.1, 0.62, 0.32, 0, 2.3, 0).box(mat("#e2703a"), 2.3, 0.14, 0.52, 0, 2.92, 0);
-    const sign = textMat("exit", 512, 140, "#1f9d61", "#fff", "えき いりぐち", 82);
+    b.box(mat(C.green), 2.1, 0.62, 0.32, 0, 2.3, 0).box(mat("#b9684a"), 2.3, 0.14, 0.52, 0, 2.92, 0);
+    const sign = textMat("exit", 512, 140, "#3a8564", "#fff", "えき いりぐち", 82);
     b.panel(sign, 1.98, 0.54, 0, 2.61, 0.165).panel(sign, 1.98, 0.54, 0, 2.61, -0.165, Math.PI);
   },
 
@@ -155,9 +157,9 @@ const PARTS = {
 
   // ばいてん：しまの ひさしと、おかしや しんぶんが ならぶ台
   kiosk_shop(b) {
-    b.box(mat("#2f86e0"), 1.92, 0.82, 0.5, 0, 0, 0.1).box(mat("#f4f8fb"), 1.94, 0.06, 0.62, 0, 0.82, 0.12);
-    b.box(mat("#e9f1f6"), 1.88, 2.05, 0.1, 0, 0, -0.42);
-    for (const x of [-0.89, 0.89]) b.box(mat("#e9f1f6"), 0.08, 1.88, 0.76, x, 0, -0.06);
+    b.box(mat("#4a7ba8"), 1.92, 0.82, 0.5, 0, 0, 0.1).box(mat("#f1eadc"), 1.94, 0.06, 0.62, 0, 0.82, 0.12);
+    b.box(mat("#e9e0cf"), 1.88, 2.05, 0.1, 0, 0, -0.42);
+    for (const x of [-0.89, 0.89]) b.box(mat("#e9e0cf"), 0.08, 1.88, 0.76, x, 0, -0.06);
     b.panel(textureMat("snacks", 224, 96, (g) => {
       g.fillStyle = "#fff6df"; g.fillRect(0, 0, 224, 96);
       const cs = ["#ff7b54", "#ffd23f", "#6cc24a", "#38a3f1", "#e35d9a", "#8d5a34", "#b388eb"];
@@ -166,10 +168,10 @@ const PARTS = {
         g.fillStyle = "#b98b5a"; g.fillRect(0, 40 + r * 46, 224, 5);
       }
     }, 0.6), 1.7, 0.74, 0, 1.32, -0.36);
-    ["#ffffff", "#ffe27a", "#ff9ecb", "#bdf0ff"].forEach((c, i) => b.box(mat(c), 0.3, 0.12 + (i % 2) * 0.07, 0.3, -0.62 + i * 0.41, 0.88, 0.16));
-    for (let i = 0; i < 8; i++) b.add(mat(i % 2 ? "#ffffff" : "#e8453c"), new THREE.BoxGeometry(0.245, 0.05, 0.62), -0.8575 + i * 0.245, 1.96, 0.2, 0.32, 0, 0);
-    b.box(mat("#1f5fae"), 1.94, 0.4, 0.12, 0, 2.05, -0.1);
-    const sign = textMat("kiosk", 256, 52, "#1f5fae", "#fff", "ばいてん", 40, null, 0.5);
+    ["#ffffff", "#efd083", "#ff9ecb", "#bdf0ff"].forEach((c, i) => b.box(mat(c), 0.3, 0.12 + (i % 2) * 0.07, 0.3, -0.62 + i * 0.41, 0.88, 0.16));
+    for (let i = 0; i < 8; i++) b.add(mat(i % 2 ? "#ffffff" : "#c2564a"), new THREE.BoxGeometry(0.245, 0.05, 0.62), -0.8575 + i * 0.245, 1.96, 0.2, 0.32, 0, 0);
+    b.box(mat("#3c6796"), 1.94, 0.4, 0.12, 0, 2.05, -0.1);
+    const sign = textMat("kiosk", 256, 52, "#3c6796", "#fff", "ばいてん", 40, null, 0.5);
     b.panel(sign, 1.86, 0.36, 0, 2.25, -0.035).panel(sign, 1.86, 0.36, 0, 2.25, -0.165, Math.PI);
   },
 
@@ -183,7 +185,7 @@ const PARTS = {
     b.cyl(mat(C.steelDark), 0.24, 0.34, -0.85, 0.72, -0.35, 14).cyl(mat("#f3f6f8"), 0.2, 0.03, -0.85, 1.06, -0.35, 14);
     for (const [x, y, r] of [[-0.85, 1.22, 0.1], [-0.78, 1.38, 0.12], [-0.9, 1.56, 0.09]]) b.add(mat("#ffffff", { glow: 0.3 }), new THREE.SphereGeometry(r, 8, 6), x, y, -0.35);
     for (const x of [-0.7, 0.1, 0.9]) {
-      b.add(mat("#d8402f"), new THREE.CylinderGeometry(0.15, 0.09, 0.12, 14), x, 0.99, 0.4);
+      b.add(mat("#b9503f"), new THREE.CylinderGeometry(0.15, 0.09, 0.12, 14), x, 0.99, 0.4);
       b.cyl(mat("#f0d9a0"), 0.125, 0.015, x, 1.045, 0.4, 14).cyl(mat("#5fae57"), 0.04, 0.02, x + 0.04, 1.055, 0.42, 8);
     }
     b.add(mat("#4b5560"), new THREE.BoxGeometry(3, 0.08, 1.5), 0, 2.2, -0.16, 0.1, 0, 0);
@@ -198,7 +200,7 @@ const PARTS = {
   },
 
   bench_std(b) {
-    const seat = mat("#2f86e0"), leg = mat(C.steelDark);
+    const seat = mat("#4a7ba8"), leg = mat(C.steelDark);
     for (const x of [-0.5, 0.5]) {
       b.box(seat, 0.88, 0.08, 0.46, x, 0.42, 0.04);
       b.box(seat, 0.88, 0.46, 0.07, x, 0.56, -0.24);
@@ -209,11 +211,11 @@ const PARTS = {
 
   station_sign(b) {
     for (const x of [-0.42, 0.42]) b.cyl(mat(C.steelDark), 0.04, 2.0, x, 0, 0);
-    b.box(mat("#f7fafb"), 0.98, 0.62, 0.08, 0, 1.36, 0);
+    b.box(mat("#f2ecdf"), 0.98, 0.62, 0.08, 0, 1.36, 0);
     const face = textureMat("nameplate", 512, 320, (g) => {
       g.fillStyle = "#fff"; g.fillRect(0, 0, 512, 320);
-      g.fillStyle = "#1f9d61"; g.fillRect(0, 196, 512, 52);
-      g.fillStyle = "#ff8a1f"; g.fillRect(230, 196, 52, 52);
+      g.fillStyle = "#3a8564"; g.fillRect(0, 196, 512, 52);
+      g.fillStyle = "#d98a45"; g.fillRect(230, 196, 52, 52);
       g.fillStyle = "#1d2a33"; fitText(g, "うつのみや", 256, 100, 480, 96);
       fitText(g, "◀ おやま　　　おかもと ▶", 256, 284, 480, 34);
     }, 0.3);
@@ -224,10 +226,10 @@ const PARTS = {
 
   flower_bed(b) {
     b.box(mat("#b5714a"), 1.9, 0.34, 0.86).box(mat("#5d4030"), 1.74, 0.04, 0.7, 0, 0.33, 0);
-    const colors = ["#ff6f91", "#ffd02e", "#ffffff", "#b07cf0"];
+    const colors = ["#d9808f", "#e3bd55", "#ffffff", "#9a86b8"];
     for (let i = 0; i < 10; i++) {
       const x = -0.76 + (i % 5) * 0.38, z = i < 5 ? 0.17 : -0.17, h = 0.16 + (i * 7 % 4) * 0.05;
-      b.add(mat("#4ea84a"), new THREE.ConeGeometry(0.14, h + 0.12, 5), x, 0.4 + h / 2, z).add(mat(colors[(i * 3) % 4]), new THREE.SphereGeometry(0.12, 7, 5), x, 0.5 + h, z);
+      b.add(mat("#6f9b52"), new THREE.ConeGeometry(0.14, h + 0.12, 5), x, 0.4 + h / 2, z).add(mat(colors[(i * 3) % 4]), new THREE.SphereGeometry(0.12, 7, 5), x, 0.5 + h, z);
     }
   },
 
@@ -258,7 +260,7 @@ const PARTS = {
 
   /** 大きな ぎょうざ。ひだの ついた かわと、にこにこの顔。 */
   gyoza_statue(b) {
-    b.box(mat("#8f9aa2"), 1.8, 0.3, 1.8).box(mat("#b9c2c8"), 1.5, 0.4, 1.3, 0, 0.3, 0);
+    b.box(mat("#8f8a80"), 1.8, 0.3, 1.8).box(mat("#bdb6a8"), 1.5, 0.4, 1.3, 0, 0.3, 0);
     const skin = mat("#f6deb0"), fold = mat("#e6bf7c"), ink = mat("#3b2a20");
     b.add(skin, new THREE.SphereGeometry(0.85, 16, 10).scale(1, 0.72, 0.46), 0, 1.24, 0);
     for (let i = 0; i < 9; i++) { const a = -1.15 + i * 0.2875; b.add(fold, new THREE.SphereGeometry(0.15, 8, 6).scale(0.8, 1.15, 1.25), Math.sin(a) * 0.86, 1.28 + Math.cos(a) * 0.58, 0, 0, 0, -a); }
@@ -267,14 +269,14 @@ const PARTS = {
   },
 
   fountain(b) {
-    const stone = mat("#d9d3c6"), water = mat("#69c3ec", { glow: 0.15 }), foam = mat("#e6f8ff", { glow: 0.2 });
+    const stone = mat("#d9d3c6"), water = mat("#84b9c9", { glow: 0.15 }), foam = mat("#e6f8ff", { glow: 0.2 });
     b.cyl(stone, 1.42, 0.42, 0, 0, 0, 24).cyl(water, 1.24, 0.03, 0, 0.42, 0, 24).cyl(stone, 0.2, 1.0, 0, 0.4, 0, 12);
     b.add(stone, new THREE.CylinderGeometry(0.72, 0.3, 0.24, 20), 0, 1.38, 0).cyl(water, 0.62, 0.03, 0, 1.5, 0, 20).cyl(foam, 0.06, 0.7, 0, 1.5, 0, 8).add(foam, new THREE.SphereGeometry(0.17, 8, 6), 0, 2.24, 0);
     for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4, x = Math.sin(a), z = Math.cos(a); b.bar(foam, 0.035, [x * 0.7, 1.46, z * 0.7], [x * 0.92, 1.1, z * 0.92], 6).bar(foam, 0.035, [x * 0.92, 1.1, z * 0.92], [x * 1.0, 0.44, z * 1.0], 6); }
   },
 
   gold_sign(b) {
-    const gold = mat("#f3c033", { glow: 0.18 }), deep = mat("#c8911a", { glow: 0.1 });
+    const gold = mat("#d9ae48", { glow: 0.18 }), deep = mat("#a97c2c", { glow: 0.1 });
     for (const x of [-0.84, 0.84]) b.cyl(gold, 0.07, 2.2, x, 0, 0).cyl(deep, 0.14, 0.12, x, 0, 0).add(gold, new THREE.SphereGeometry(0.13, 10, 8), x, 2.3, 0);
     b.box(deep, 1.9, 0.94, 0.12, 0, 1.16, 0);
     const face = textureMat("goldplate", 384, 176, (g) => {

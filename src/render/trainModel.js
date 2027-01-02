@@ -7,12 +7,15 @@ import { RAIL } from "./tracks.js";
 // 車両の形。どの路線も、data/trains_catalog.json の shape と colors から組み立てる。
 // 車体の幅は、幅3マスの線路いっぱい。ドアの厚みを足しても、ホームとの間に すき間が残る。
 const W = 2.8, BOTTOM = 0.06, HEIGHT = 2.75, TOP = BOTTOM + HEIGHT, DOOR_W = 1.1, DOOR_H = 2.0;
-const GLASS = () => mat("#7fc4e8", { glow: 0.25 }), DARK = mat("#38434d"), INSIDE = mat("#fff1c9", { glow: 0.5 }), FRONT_GLASS = mat("#25465c", { glow: 0.15 });
+const GLASS = () => mat("#587180", { glow: -1.6 }), DARK = mat("#3d4245"), INSIDE = mat("#f7e6bd", { glow: 0.35 }), FRONT_GLASS = mat("#2c3b45", { glow: 0.05 });
 const HEAD = mat("#fff8d6", { glow: 1 }), TAIL = mat("#ff4538", { glow: 0.8 });
 
 /** 車体の断面（右まわりに、左下 → 屋根 → 右下）。[左右, 高さ] の割合で、かどを丸める。 */
-const SECTION = [[-1, 0], [-1, 0.7], [-0.96, 0.82], [-0.82, 0.93], [-0.5, 1], [0.5, 1], [0.82, 0.93], [0.96, 0.82], [1, 0.7], [1, 0]];
+const HALF = [[1, 0], [1, 0.31], [1, 0.64], [0.985, 0.76], [0.93, 0.86], [0.8, 0.94], [0.56, 0.985], [0.28, 1]];
+const SECTION = [...HALF.map(([u, v]) => [-u, v]), ...HALF.toReversed()];
 const SIDE = SECTION.length - 2; // 最後の面の番号
+/** 面の番号 k が、下半分の横 / 横の全体 / 肩から上 / 屋根 のどれか。 */
+const low = (k) => k === 0 || k === SIDE, wall = (k) => k <= 1 || k >= SIDE - 1, shoulder = (k) => k > 3 && k < SIDE - 3, top = (k) => k > 4 && k < SIDE - 4;
 
 /** 断面を x の向きにつないで、車体や先頭の形を作る。paint(面の番号, 区間の番号) が塗り方を返す。 */
 function loft(b, sections, paint) {
@@ -33,6 +36,9 @@ function loft(b, sections, paint) {
 function both(b, m, x, y, w, h, out = 0.006) {
   for (const s of [-1, 1]) b.panel(m, w, h, x, y + h / 2, s * (W / 2 + out), s > 0 ? 0 : Math.PI);
 }
+
+/** 横の上半分を、屋根と同じ色にする（しんかんせん）。 */
+const upperSide = (b, m, x, len) => both(b, m, x, 0.93, len, 0.9, 0.004);
 
 function wheels(b, L) {
   b.box(DARK, L - 1, 0.34, 1.9, 0, -0.32, 0);
@@ -57,12 +63,27 @@ const signMat = (text) => textureMat(`dest-${text}`, 192, 48, (g, w, h) => {
 /** end は 1（前）か -1（うしろ）。outer は、編成のいちばん はしか。 */
 const isOuter = (i, cars, end) => (i === 0 && end < 0) || (i === cars - 1 && end > 0);
 
+/** ひし形の パンタグラフ。 */
+function pantograph(b, x) {
+  const m = mat("#5c6264"), y = TOP;
+  b.box(m, 0.9, 0.06, 1.1, x, y, 0);
+  for (const z of [-0.42, 0.42]) for (const s of [-1, 1]) {
+    b.add(m, new THREE.BoxGeometry(0.045, 0.5, 0.045).rotateZ(s * 0.95), x + s * 0.2, y + 0.2, z);
+    b.add(m, new THREE.BoxGeometry(0.045, 0.5, 0.045).rotateZ(-s * 0.95), x + s * 0.2, y + 0.48, z);
+  }
+  for (const dx of [-0.1, 0.1]) b.box(m, 0.06, 0.04, 1.5, x + dx, y + 0.62, 0);
+}
+
 /** 箱形の電車。classic は、まえの顔が丸いライトの、むかしの色の電車。 */
 function boxCar(b, spec, i, L) {
   const { body, upper, band, band2, face } = spec.colors, classic = spec.shape === "classic";
   const ends = [-L / 2, L / 2].map((x) => ({ x, w: W, y0: BOTTOM, y1: TOP }));
-  loft(b, ends, (k) => (k > 1 && k < SIDE - 1 ? mat("#b9c4cc") : mat(body)));
-  b.box(mat("#9fadb7"), 2.2, 0.24, 1.5, 0, TOP, 0);
+  loft(b, ends, (k) => (shoulder(k) ? mat("#a9adac") : mat(body)));
+  // 屋根：冷房の箱・みぞ・パンタグラフ
+  b.box(mat("#b6b9b6"), 2.1, 0.22, 1.5, 0, TOP - 0.02, 0).box(mat("#868c8d"), 1.5, 0.02, 1.0, 0, TOP + 0.2, 0);
+  for (const x of [-2.4, -1.9, -1.4, 1.4, 1.9, 2.4]) b.box(mat("#989d9c"), 0.05, 0.03, 1.9, x, TOP - 0.02, 0);
+  if (i === 0) pantograph(b, -2.15);
+  else for (const x of [-2.15, 2.15]) b.box(mat("#b6b9b6"), 0.8, 0.14, 0.9, x, TOP - 0.01, 0);
   wheels(b, L);
   if (classic) both(b, mat(band), 0, 1.02, L, 0.98);
   else {
@@ -91,22 +112,28 @@ function boxCar(b, spec, i, L) {
 /** 先がとがった電車。bullet は しんかんせんの長い鼻、express は とっきゅうの ななめの顔。鼻は、停車位置の長さより外へ出る。 */
 function noseCar(b, spec, i, L) {
   const { body, upper, band, band2, face } = spec.colors, bullet = spec.shape === "bullet";
-  const roof = bullet ? mat(upper) : mat("#dfe3e3");
-  const skin = (k) => (k === 0 || k === SIDE ? mat(body) : bullet || (k > 2 && k < SIDE - 2) ? roof : mat(body));
+  const roof = bullet ? mat(upper) : mat("#d9d6cd"), strip = spec.windows === "strip";
+  const skin = (k) => (low(k) ? mat(body) : bullet || top(k) ? roof : mat(body));
   const tail = { w: W, y0: BOTTOM, y1: TOP };
   const nose = bullet
-    ? [[0, 1, 0, 1], [0.7, 0.98, 0, 0.93], [1.35, 0.94, 0, 0.75], [2.1, 0.86, 0.01, 0.56], [2.8, 0.72, 0.03, 0.42], [3.35, 0.5, 0.06, 0.3], [3.6, 0.22, 0.1, 0.22]]
+    ? [[0, 1, 0, 1], [0.5, 0.995, 0, 0.965], [0.95, 0.98, 0, 0.89], [1.4, 0.955, 0, 0.78], [1.85, 0.92, 0, 0.67], [2.3, 0.865, 0.005, 0.575], [2.75, 0.785, 0.015, 0.49], [3.15, 0.67, 0.03, 0.41], [3.45, 0.52, 0.055, 0.34], [3.62, 0.34, 0.09, 0.28]]
     : [[0, 1, 0, 1], [0.35, 0.99, 0, 0.97], [0.95, 0.93, 0, 0.62], [1.3, 0.85, 0.01, 0.4], [1.42, 0.78, 0.04, 0.3]];
   const from = bullet ? 2.85 : 2.95; // ドアをよけて、鼻がはじまるところ
   loft(b, [-1, 1].map((end) => ({ x: isOuter(i, spec.cars, end) ? end * from : end * (L / 2), ...tail })), skin);
   wheels(b, L);
-  b.box(mat("#cfd6da"), 2.6, 0.14, 1.3, 0, TOP - 0.02, 0);
+  b.box(bullet ? mat("#c9cdc8") : mat("#c6c2b8"), 2.6, 0.12, 1.3, 0, TOP - 0.03, 0);
   // 帯は、鼻のはじまるところか、となりの車両まで
   const lo = isOuter(i, spec.cars, -1) ? -from : -L / 2, hi = isOuter(i, spec.cars, 1) ? from : L / 2, mid = (lo + hi) / 2, len = hi - lo;
   if (bullet) {
-    both(b, mat(band), mid, 0.86, len, 0.1);
+    upperSide(b, mat(upper), mid, len);
+    both(b, mat(band), mid, 0.86, len, 0.07, 0.009);
     for (let x = -1.1; x <= 1.11; x += 0.44) both(b, GLASS(), x, 1.2, 0.28, 0.44, 0.01);
     for (const x of [-2.75, 2.75]) both(b, GLASS(), x, 1.2, 0.18, 0.44, 0.01);
+  } else if (strip) {
+    // 旧型の スペーシア：黒い まどの帯を、オレンジの線ではさむ
+    both(b, mat("#37383a"), mid, 1.06, len, 0.66);
+    for (const [y, h] of [[0.92, 0.1], [1.77, 0.07], [0.5, 0.06]]) both(b, mat(y > 0.9 ? band : band2), mid, y, len, h, 0.008);
+    for (const x of [-1.05, -0.35, 0.35, 1.05]) both(b, GLASS(), x, 1.14, 0.56, 0.5, 0.012);
   } else {
     both(b, mat(band), mid, 1.02, len, 0.9);
     both(b, mat(band2), mid, 0.84, len, 0.06);
@@ -121,13 +148,19 @@ function noseCar(b, spec, i, L) {
     const at = nose.map(([d, w, y0, y1]) => ({ x: end * (from + d), w: W * w, y0: BOTTOM + HEIGHT * y0, y1: BOTTOM + HEIGHT * y1 }));
     const last = at.length - 1;
     loft(b, at, (k, part) => {
-      if (bullet) return k > 2 && k < SIDE - 2 && part === 1 ? FRONT_GLASS : k === 0 || k === SIDE ? mat(body) : mat(face);
-      if (part === 1) return k > 1 && k < SIDE - 1 ? FRONT_GLASS : mat(body);
-      return part >= 2 && part < last && k > 2 && k < SIDE - 2 ? mat(face) : k > 2 && k < SIDE - 2 ? roof : mat(body);
+      if (bullet) return top(k) && (part === 2 || part === 3) ? FRONT_GLASS : low(k) ? mat(body) : mat(face);
+      if (part === 1) return shoulder(k) ? FRONT_GLASS : mat(body);
+      if (strip && part >= 1 && low(k)) return mat(band);
+      return part >= 2 && part < last && top(k) ? mat(face) : top(k) ? roof : mat(body);
     });
     const light = end > 0 ? HEAD : TAIL;
     // ライトは、鼻の両わきに
-    const a = at[bullet ? 3 : 2], c = at[bullet ? 4 : 3];
+    const a = at[bullet ? 6 : 2], c = at[bullet ? 7 : 3];
+    // しんかんせんの ピンクの線は、鼻の とちゅうまで のびる
+    if (bullet) for (let j = 0; j < 6; j++) for (const s of [-1, 1]) {
+      const y = (q) => q.y0 + (q.y1 - q.y0) * 0.31, p = (q, h) => [q.x, y(q) + h, s * (q.w / 2 + 0.012)], [u, v] = s * end > 0 ? [at[j], at[j + 1]] : [at[j + 1], at[j]];
+      b.quad(mat(band), p(u, -0.035), p(v, -0.035), p(v, 0.035), p(u, 0.035), [0, 0, s]);
+    }
     for (const s of [-1, 1]) b.box(light, 0.3, 0.12, 0.3, (a.x + c.x) / 2, ((a.y1 + c.y1) / 2) * 0.86, (s * (a.w + c.w)) / 4 * 0.84, true);
   }
 }
@@ -136,17 +169,18 @@ function noseCar(b, spec, i, L) {
 function tramCar(b, spec, front) {
   const L = spec.carLength - 0.3, { body, upper, band, band2, face } = spec.colors, half = L / 2, floor = -0.58;
   const full = { w: W, y0: floor, y1: TOP - 0.1 };
-  const skin = (k) => (k === 0 || k === SIDE ? mat(body) : k > 2 && k < SIDE - 2 ? mat("#c9d0d4") : mat(upper));
+  const skin = (k) => (low(k) ? mat(body) : top(k) ? mat("#b7bab7") : mat(upper));
   loft(b, front ? [{ x: -half, ...full }, { x: half - 0.62, ...full }] : [{ x: -half, ...full }, { x: half, ...full }], skin);
   for (const s of front ? [-1] : [-1, 1]) b.quad(DARK, ...[[-1, floor], [1, floor], [1, TOP - 0.3], [-1, TOP - 0.3]].map(([u, y]) => [s * half, y, s * -u * (W / 2 - 0.1)]));
-  b.box(mat("#dfe4e7"), L - 1.4, 0.26, 1.7, -0.1, TOP - 0.1, 0);
+  for (const x of [-0.95, 0.35]) b.box(mat("#8f9494"), 1.0, 0.24, 1.7, x, TOP - 0.12, 0).box(mat("#6f7575"), 0.7, 0.02, 1.2, x, TOP + 0.12, 0);
+  if (!front) pantograph(b, -0.3);
   const w = front ? L - 0.64 : L - 0.02, x = front ? -0.31 : 0;
   both(b, mat(band), x, 0.92, w, 1.1);
   both(b, mat(band2), x, 0.3, w, 0.07);
   for (const dx of front ? [-half + 0.55, half - 1.02] : [-half + 0.55, half - 0.55]) both(b, GLASS(), dx, 1.0, 0.82, 0.92, 0.01);
   if (!front) return;
   const at = [[0, 1, 0, 1], [0.3, 0.97, 0, 0.94], [0.72, 0.9, 0, 0.55], [0.86, 0.8, 0.02, 0.3]].map(([d, u, y0, y1]) => ({ x: half - 0.62 + d, w: W * u, y0: floor + (TOP - 0.1 - floor) * y0, y1: floor + (TOP - 0.1 - floor) * y1 }));
-  loft(b, at, (k, part) => (part === 1 && k > 1 && k < SIDE - 1 ? FRONT_GLASS : part === 1 && k ? mat(face) : mat(part > 1 ? body : k === 0 || k === SIDE ? body : face)));
+  loft(b, at, (k, part) => (part === 1 && shoulder(k) ? FRONT_GLASS : part === 1 && !low(k) ? mat(face) : mat(part > 1 || low(k) ? body : face)));
   for (const s of [-1, 1]) b.box(HEAD, 0.16, 0.12, 0.34, half + 0.18, 0.42, s * 0.92, true).box(TAIL, 0.12, 0.07, 0.3, half + 0.22, 0.24, s * 0.9, true);
   b.panel(signMat(spec.sign), 1.2, 0.3, half - 0.16, TOP - 0.34, 0, Math.PI / 2);
 }
@@ -178,8 +212,9 @@ function buildShape(spec) {
   for (let car = 0; car < cars; car++) for (const side of [-1, 1]) for (const off of doorOffsets) for (const h of [-1, 1]) {
     leaves.push({ car, side, h, x: off + (h * DOOR_W) / 4, y: BOTTOM + 0.02, z: side * (W / 2 + 0.045) });
   }
-  const d = new Mesher(), plain = spec.colors.body === "#e3e9ed" ? "#cdd6dc" : spec.colors.body;
-  d.box(mat(plain), DOOR_W / 2 - 0.01, DOOR_H, 0.05, 0, 0, 0, true).box(GLASS(), 0.32, 0.78, 0.06, 0, 1.02, 0);
+  const d = new Mesher(), plain = spec.colors.body === "#d9dad4" ? "#c8cac5" : spec.colors.body;
+  if (spec.shape === "bullet") d.box(mat(plain), DOOR_W / 2 - 0.01, 0.82, 0.05, 0, 0, 0, true).box(mat(spec.colors.upper), DOOR_W / 2 - 0.01, DOOR_H - 0.82, 0.05, 0, 0.82, 0, true).box(GLASS(), 0.32, 0.6, 0.06, 0, 1.12, 0);
+  else d.box(mat(plain), DOOR_W / 2 - 0.01, DOOR_H, 0.05, 0, 0, 0, true).box(GLASS(), 0.32, 0.78, 0.06, 0, 1.02, 0);
   return { bodies, door: d.build(), leaves, centers };
 }
 

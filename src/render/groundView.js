@@ -24,18 +24,18 @@ const yardMat = () => textureMat("yard", 96, 96, (g) => {
   ["#e0cdb9", "#dac6b1", "#dcc9b5", "#e3d1be"].forEach((c, i) => { g.fillStyle = c; g.fillRect((i % 2) * 48 + 1, (i >> 1) * 48 + 1, 46, 46); });
 });
 
-const LEAF = ["#5fae57", "#74bf5f", "#6bb35b"], FLOWERS = ["#ff8fbf", "#ffd23f", "#ffffff", "#ff7b54", "#b38cf0"];
+const LEAF = ["#6f9b52", "#80a95c", "#77a257"], FLOWERS = ["#d98fa3", "#e0bb52", "#ffffff", "#cf7f5c", "#9a86b8"];
 
 function shrub(b, x, z, s, i) { b.cyl(mat(LEAF[i % 3]), 0.3 * s, 0.26 * s, x, 0.1, z, 7, 0.4 * s).cyl(mat(LEAF[(i + 1) % 3]), 0.4 * s, 0.3 * s, x, 0.1 + 0.26 * s, z, 7, 0.16 * s); }
-function flower(b, x, z, i) { b.box(mat("#5fae57"), 0.16, 0.14, 0.16, x, 0.1, z).box(mat(FLOWERS[i % 5]), 0.2, 0.1, 0.2, x, 0.23, z); }
-function planter(b, w, d) { b.box(mat("#cbb9a4"), w, 0.12, d).flat(mat("#86bf68"), w - 0.16, d - 0.16, 0, 0.125, 0); }
+function flower(b, x, z, i) { b.box(mat("#6f9b52"), 0.16, 0.14, 0.16, x, 0.1, z).box(mat(FLOWERS[i % 5]), 0.2, 0.1, 0.2, x, 0.23, z); }
+function planter(b, w, d) { b.box(mat("#cbb9a4"), w, 0.12, d).flat(mat("#8dad62"), w - 0.16, d - 0.16, 0, 0.125, 0); }
 
 function bed(b, { w, d, kind, x, z }) {
   const W = w - 0.3, D = d - 0.3;
   planter(b, W, D);
   if (kind === 0) for (let i = 0; i < 12; i++) flower(b, ((i % 6) - 2.5) * 0.42, (i < 6 ? -0.34 : 0.34) + ((i * 3) % 2) * 0.1, i + x + z);
   else if (kind === 1) {
-    b.cyl(mat("#8a5a3c"), 0.09, 0.9, 0, 0.1, 0, 6, 0.07).cyl(mat("#66ae54"), 0.34, 0.3, 0, 0.8, 0, 7, 0.6).cyl(mat("#7cc266"), 0.6, 0.55, 0, 1.1, 0, 7, 0.2);
+    b.cyl(mat("#8a5a3c"), 0.09, 0.9, 0, 0.1, 0, 6, 0.07).cyl(mat("#6f9b52"), 0.34, 0.3, 0, 0.8, 0, 7, 0.6).cyl(mat("#84ac5f"), 0.6, 0.55, 0, 1.1, 0, 7, 0.2);
     for (const s of [-1, 1]) { shrub(b, s * 0.95, 0.1, 0.9, 1); flower(b, s * 0.55, 0.52, s + 3); flower(b, s * 0.55, -0.5, s + 2); }
   } else for (let i = 0; i < 4; i++) { shrub(b, (i - 1.5) * 0.66, i % 2 ? 0.2 : -0.2, 1, i); flower(b, (i - 1.5) * 0.66, i % 2 ? -0.45 : 0.5, i); }
 }
@@ -60,7 +60,7 @@ function tile(b, m, pts, X, Z, y) {
 /** 地面をぜんぶ書きこむ。yard は planYard() の結果。 */
 export function drawGround(b, outside, yard, hasRoad) {
   const { grid } = outside, pave = paveMat(), stone = yardMat(), curb = mat("#e2d3c2"), wall = mat("#bdb3a5");
-  const slope = slopeOf(hasRoad), turf = [mat("#a3d07f"), mat("#a6d283"), mat("#a9d486")];
+  const slope = slopeOf(hasRoad), turf = [mat("#9fb574"), mat("#a2b877"), mat("#a6b97a")];
   // 斜面は、上のほうをゆるくして、丸みのある土手に見せる。[外への出っぱり, 高さ]
   const bank = [[0, 0], [slope * 0.3, -0.12], [slope * 0.72, -0.62], [slope, GRASS_Y]];
   const isYard = (x, z) => yard.paved.has(`${x},${z}`), X0 = -grid.originX, Z0 = -grid.originZ;

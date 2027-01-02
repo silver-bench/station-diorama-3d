@@ -4,6 +4,7 @@ import { CARS } from "../core/sim/traffic.js";
 import { crossingRise, tramPoint } from "../core/world/linePath.js";
 import { BUILDINGS } from "../core/world/town.js";
 import { SOLID, fitText, mat, textureMat } from "./materials.js";
+import { flat } from "./figure.js";
 import { frameOf, inFrame } from "./frame.js";
 import { Mesher } from "./mesher.js";
 import { RAIL } from "./tracks.js";
@@ -12,16 +13,24 @@ import { RAIL } from "./tracks.js";
 // 道路・建物・木・街灯・看板・LRT の軌道を 1 つの形にまとめ、1 回で描く。走る車は、種類ごとに 1 回。
 
 const GROUND = -1.06, ROAD = CONFIG.town.roadY;
-const WALLS = ["#f3e7d3", "#e9d6c6", "#dfe7ea", "#f6efdc", "#d9e2d2", "#efdccf", "#e3e0ee", "#f8e7c0"];
-const OFFICE = ["#c9d6df", "#b7c9d6", "#d7dde0", "#a9bccb", "#c6cfd9", "#dad4c8", "#b4c4c0", "#cfd8e6"];
-const ROOFS = ["#d9704f", "#5a86b8", "#6d9b6a", "#a5694f", "#b8524a", "#4f7391", "#c98d4f", "#7d6a8f"];
-const AWNINGS = ["#e8453c", "#2f86e0", "#1f9d61", "#ff9f43", "#a783ee", "#e0559a", "#3fc4c9", "#d8a200"];
+const WALLS = ["#eadfcb", "#e2d0bb", "#dcd8cc", "#ece3ce", "#d8d5c2", "#e5d4c2", "#ddd3c6", "#e8dabb"];
+const OFFICE = ["#d8d1c2", "#c9c7bd", "#dcd6c8", "#bfc3bf", "#d1cabb", "#d9cdb9", "#c5c8bd", "#d5d0c6"];
+const ROOFS = ["#a9614a", "#5d7f9a", "#747c80", "#8c5f49", "#6a7680", "#4f6a7e", "#9a7a56", "#6b6e74"];
+const AWNINGS = ["#b9564a", "#4f7fa6", "#5b8f6b", "#cf8a4a", "#8a7ba3", "#b36d80", "#5f9795", "#c29a3d"];
 const SHOPS = ["パンやさん", "おはなや", "ほんや", "ぎょうざ", "カフェ", "くだもの", "おもちゃ", "やおや"];
-const LEAVES = ["#5fae57", "#74bf5f", "#8ccc6a", "#f3b7c8"];
+const LEAVES = ["#6f9b52", "#80a95c", "#90b367", "#dda3ae"], SHADE = ["#5d8747", "#6c954f", "#7ba058", "#cc8d9a"];
+/** 屋根がわらの もよう。色は、家ごとにかける。 */
+const kawara = (color) => ({ ...textureMat("kawara", 128, 128, (g) => {
+  g.fillStyle = "#fff"; g.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 8; y++) {
+    g.fillStyle = "rgba(40,36,34,0.34)"; g.fillRect(0, y * 16 + 13, 128, 3);
+    g.fillStyle = "rgba(40,36,34,0.17)"; for (let x = 0; x < 10; x++) g.fillRect(x * 12.8 + (y % 2) * 6.4, y * 16, 2, 14);
+  }
+}), color });
 const num = (hash, i) => ((Math.sin(hash * 91.7 + i * 47.3) * 43758.5) % 1 + 1) % 1;
 
 /** まど。昼は青く、夜はあちこちに明かりがつく。 */
-const PANE = mat("#8fb4cc"), LIT = [mat("#8fb4cc", { glow: -1.55 }), mat("#9abdd2", { glow: -1.8 }), mat("#86aac4", { glow: -1.35 })];
+const PANE = mat("#7f9aa5"), LIT = [mat("#7f9aa5", { glow: -1.55 }), mat("#8ba5ae", { glow: -1.8 }), mat("#76919d", { glow: -1.35 })];
 
 /** 四角い建物の、まわり 4面のまど。 */
 function windows(b, { w, d, base, floors, storey, gap, size, seed }) {
@@ -37,21 +46,25 @@ function windows(b, { w, d, base, floors, storey, gap, size, seed }) {
 
 const BUILD = {
   house(b, { w, d, storey, tone }) {
-    const wall = mat(WALLS[tone]), roof = mat(ROOFS[(tone * 3) % 8]), h = storey, e = 0.25, top = h + 1.35;
+    const wall = mat(WALLS[tone]), roof = kawara(ROOFS[(tone * 3) % 8]), h = storey, e = 0.25, top = h + 1.35;
     b.box(wall, w, h, d);
     b.quad(roof, [-w / 2 - e, h - 0.1, d / 2 + e], [w / 2 + e, h - 0.1, d / 2 + e], [w / 2 + e, top, 0], [-w / 2 - e, top, 0]);
     b.quad(roof, [w / 2 + e, h - 0.1, -d / 2 - e], [-w / 2 - e, h - 0.1, -d / 2 - e], [-w / 2 - e, top, 0], [w / 2 + e, top, 0]);
     for (const s of [-1, 1]) b.quad(wall, [(s * w) / 2, h - 0.1, (s * d) / 2], [(s * w) / 2, h - 0.1, (-s * d) / 2], [(s * w) / 2, top - 0.16, 0], [(s * w) / 2, top - 0.16, 0], [s, 0, 0]);
-    b.box(mat("#8a5a34"), 0.6, 1.3, 0.06, -w * 0.2, 0, d / 2);
+    b.box(mat("#7b5336"), 0.6, 1.3, 0.06, -w * 0.2, 0, d / 2);
+    // むね（屋根のいちばん上）・柱・げんかんの ひさし
+    b.box(mat("#6a5c50"), w + e * 2 + 0.06, 0.12, 0.2, 0, top - 0.05, 0);
+    for (const x of [-1, 1]) for (const z of [-1, 1]) b.box(mat("#7b5336"), 0.1, h, 0.1, x * (w / 2), 0, z * (d / 2));
+    b.box(mat("#7b5336"), w + 0.06, 0.09, d + 0.06, 0, h * 0.94, 0).box(roof, 0.95, 0.07, 0.5, -w * 0.2, 1.4, d / 2 + 0.22, true);
     windows(b, { w, d, base: 0, floors: 1, storey: h, gap: 1.25, size: [0.6, 0.62], seed: tone + 2 });
   },
   shop(b, { w, d, storey, floors, tone }) {
     const h = storey * floors;
-    b.box(mat(WALLS[(tone + 3) % 8]), w, h, d).box(mat("#8b98a3"), w + 0.1, 0.16, d + 0.1, 0, h, 0);
+    b.box(mat(WALLS[(tone + 3) % 8]), w, h, d).box(mat("#a39d92"), w + 0.12, 0.2, d + 0.12, 0, h, 0).box(mat("#8b877f"), 0.9, 0.35, 0.7, w * 0.22, h + 0.18, -d * 0.15);
     b.panel(mat("#8fb4cc", { glow: -1.9 }), w - 0.5, 1.05, 0, 0.66, d / 2 + 0.02);
     b.box(mat("#6e4526"), 0.07, 1.1, 0.05, 0.5, 0.1, d / 2 + 0.02);
     for (let i = 0; i < 8; i++) {
-      const x = -w / 2 + ((i + 0.5) * w) / 8, m = mat(i % 2 ? "#ffffff" : AWNINGS[tone]);
+      const x = -w / 2 + ((i + 0.5) * w) / 8, m = mat(i % 2 ? "#f1eadc" : AWNINGS[tone]);
       b.quad(m, [x - w / 16, 1.18, d / 2 + 0.7], [x + w / 16, 1.18, d / 2 + 0.7], [x + w / 16, 1.5, d / 2], [x - w / 16, 1.5, d / 2]);
     }
     b.panel(signMat(tone), w * 0.8, 0.44, 0, 1.76, d / 2 + 0.05);
@@ -66,8 +79,8 @@ const BUILD = {
   },
   office(b, { w, d, storey, floors, tone }) {
     const h = storey * floors;
-    b.box(mat(OFFICE[tone]), w, h, d).box(mat("#7d8b96"), w - 0.5, 0.5, d - 0.5, 0, h, 0).box(mat("#9fadb7"), 1.2, 0.5, 1.2, -w * 0.2, h + 0.5, -0.4);
-    for (let f = 1; f < floors; f += 1) b.box(mat("#eef2f4"), w + 0.05, 0.1, d + 0.05, 0, f * storey - 0.05, 0);
+    b.box(mat(OFFICE[tone]), w, h, d).box(mat("#8f8d86"), w - 0.5, 0.5, d - 0.5, 0, h, 0).box(mat("#a9a69d"), 1.2, 0.5, 1.2, -w * 0.2, h + 0.5, -0.4);
+    for (let f = 1; f < floors; f += 1) b.box(mat("#ece5d6"), w + 0.05, 0.1, d + 0.05, 0, f * storey - 0.05, 0);
     windows(b, { w, d, base: 0, floors, storey, gap: 0.86, size: [0.74, 0.98], seed: tone + 11 });
   },
   hotel(b, { w, d, storey, floors, tone }) {
@@ -100,9 +113,13 @@ const busMat = () => textureMat("busStop", 96, 48, (g, w, h) => { g.fillStyle = 
 
 function tree(b, { x, z, s, tone }) {
   b.at(x, GROUND, z, (x * 7 + z * 3) % 6).cyl(mat("#8a5a3c"), 0.18 * s, 1.1 * s, 0, 0, 0, 5, 0.13 * s);
-  const leaf = mat(LEAVES[tone]), dark = mat(["#52994c", "#66ae54", "#7dbd5d", "#e9a3b8"][tone]);
-  // 重ねた六角形の、まるい木
-  b.cyl(dark, 0.62 * s, 0.5 * s, 0, 0.9 * s, 0, 7, 1.05 * s).cyl(leaf, 1.05 * s, 0.8 * s, 0, 1.4 * s, 0, 7, 0.86 * s).cyl(leaf, 0.86 * s, 0.6 * s, 0, 2.2 * s, 0, 7, 0.3 * s);
+  const leaf = mat(LEAVES[tone]), dark = mat(SHADE[tone]), gem = (r, d = 0) => flat(new THREE.IcosahedronGeometry(r * s, d));
+  // 紙を折ったような多面体を 3つ重ねた木。ときどき、とがった木
+  if (tone < 3 && Math.abs(Math.round(x * 13 + z * 5)) % 5 === 0) {
+    for (const [r, y, h] of [[0.95, 0.75, 1.05], [0.75, 1.4, 0.95], [0.5, 2.0, 0.95]]) b.cyl(y > 1 && y < 2 ? leaf : dark, r * s, h * s, 0, y * s, 0, 7, 0.02);
+    return;
+  }
+  b.add(leaf, gem(0.95, 1), 0, 1.95 * s, 0).add(dark, gem(0.62), 0.55 * s, 1.4 * s, 0.2 * s).add(dark, gem(0.58), -0.5 * s, 1.5 * s, -0.25 * s);
 }
 
 export class TownView {
@@ -150,7 +167,7 @@ export class TownView {
     this.drawRoads(b);
     for (const l of this.lots) {
       const def = BUILDINGS[l.kind], turn = l.rot % 2, cx = this.X(l.x + l.w / 2), cz = this.Z(l.z + l.d / 2);
-      b.at(cx, GROUND, cz).flat(mat("#c9c9b4"), l.w + 0.9, l.d + 0.9, 0, 0.012, 0).flat(mat("#8aa772"), l.w + 0.9, l.d + 0.9, 0.55, 0.006, -0.6);
+      b.at(cx, GROUND, cz).flat(mat("#c9c9b4"), l.w + 0.9, l.d + 0.9, 0, 0.012, 0).flat(mat("#93a86c"), l.w + 0.9, l.d + 0.9, 0.55, 0.006, -0.6);
       b.at(cx, GROUND, cz, l.rot * (Math.PI / 2));
       BUILD[l.kind](b, { w: turn ? l.d : l.w, d: turn ? l.w : l.d, storey: def.storey, floors: l.floors, tone: l.tone });
     }
@@ -180,7 +197,7 @@ export class TownView {
 
   drawRoads(b) {
     const { town } = this, { cfg, width: w, depth: d } = town;
-    const asphalt = mat("#7b858c"), line = mat("#f4f6f4"), curb = mat("#d9d5c9"), walk = mat("#d3c5b3");
+    const asphalt = mat("#85847f"), line = mat("#ece7da"), curb = mat("#d3cab9"), walk = mat("#cdbfab");
     const [a, e] = cfg.road;
     if (town.hasRoad) {
       for (const r of town.ring(a, e)) this.rect(b, asphalt, r, ROAD);
@@ -257,7 +274,7 @@ export class TownView {
 
   drawPlaza(b, { island, busStop, taxis }) {
     const cx = this.X(island.x + island.w / 2), cz = this.Z(island.z + island.d / 2);
-    b.at(cx, ROAD, cz).box(mat("#e6dfd0"), island.w, 0.16, island.d).box(mat("#7cba62"), island.w - 0.3, 0.1, island.d - 0.25, 0, 0.14, 0);
+    b.at(cx, ROAD, cz).box(mat("#e6dfd0"), island.w, 0.16, island.d).box(mat("#8dad62"), island.w - 0.3, 0.1, island.d - 0.25, 0, 0.14, 0);
     for (let x = -island.w / 2 + 0.8; x < island.w / 2 - 0.5; x += 0.55) b.box(mat(["#ff8fbf", "#ffd23f", "#ffffff", "#ff7b54"][Math.round(x * 2 + 40) % 4]), 0.2, 0.14, 0.2, x, 0.22, ((x * 10) % 2) * 0.05);
     // のりばの しるし。バスは歩道の側、タクシーは道路の外がわ
     const stop = (m, x, z) => b.at(this.X(x), 0, this.Z(z)).box(mat("#55626d"), 0.07, 1.7, 0.07).box(mat("#26323c"), 0.84, 0.46, 0.07, 0, 1.6, 0, true).panel(m, 0.78, 0.4, 0, 1.83, 0.045).panel(m, 0.78, 0.4, 0, 1.83, -0.045, Math.PI);
@@ -314,7 +331,7 @@ export class TownView {
 }
 
 const M4 = new THREE.Matrix4(), V = new THREE.Vector3(), S = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1), Q = new THREE.Quaternion(), E = new THREE.Euler(0, 0, 0, "YXZ"), TINT = new THREE.Color();
-const CAR_COLORS = ["#e8453c", "#4aa3ff", "#ffffff", "#ffd23f", "#7ad19a", "#c9a6f0"];
+const CAR_COLORS = ["#b9584d", "#6489a8", "#ece7db", "#8fa39b", "#7b8b6a", "#a7968a"];
 
 function glowPicture() {
   const c = document.createElement("canvas");
@@ -325,20 +342,31 @@ function glowPicture() {
   return c;
 }
 
+/** 上がすぼまった箱。[横, 奥行] を、下と上で変える。 */
+function taper(b, m, [w0, d0], [w1, d1], y, h, z = 0) {
+  const p = (sx, sz, t) => [(sx * (t ? w1 : w0)) / 2, y + t * h, z + (sz * (t ? d1 : d0)) / 2];
+  for (const [[ax, az], [bx, bz]] of [[[-1, 1], [1, 1]], [[1, 1], [1, -1]], [[1, -1], [-1, -1]], [[-1, -1], [-1, 1]]]) b.quad(m, p(ax, az, 0), p(bx, bz, 0), p(bx, bz, 1), p(ax, az, 1));
+  b.quad(m, p(-1, 1, 1), p(1, 1, 1), p(1, -1, 1), p(-1, -1, 1));
+}
+
 /** 車の形。底面の中心が原点で、正面は +Z。 */
 const carBody = (body, glass) => (b) => {
   for (const x of [-0.56, 0.56]) for (const z of [-0.85, 0.85]) b.box(mat("#2b3137"), 0.2, 0.42, 0.44, x, 0, z);
-  b.box(body, 1.3, 0.5, 2.8, 0, 0.2, 0, true).box(glass, 1.16, 0.42, 1.5, 0, 0.7, -0.15).box(body, 1.1, 0.06, 1.36, 0, 1.12, -0.15);
+  taper(b, body, [1.3, 2.8], [1.24, 2.66], 0.2, 0.52);
+  b.box(body, 1.3, 0.02, 2.8, 0, 0.2, 0, true);
+  taper(b, glass, [1.2, 1.9], [1.0, 1.15], 0.72, 0.4, -0.15);
+  b.box(body, 1.04, 0.06, 1.2, 0, 1.12, -0.15);
+  for (const s of [-1, 1]) b.box(body, 0.05, 0.38, 0.08, s * 0.545, 0.74, -0.15);
   for (const x of [-0.45, 0.45]) b.box(mat("#fff8d6", { glow: -1 }), 0.24, 0.14, 0.06, x, 0.42, 1.4, true).box(mat("#ff4538", { glow: -1 }), 0.24, 0.12, 0.06, x, 0.44, -1.4, true);
 };
 const CAR_SHAPES = {
   car: carBody(mat("#ffffff"), mat("#4b6478", { glow: -1.1 })),
   taxi(b) {
-    carBody(mat("#ffc52e"), mat("#4b6478", { glow: -1.1 }))(b);
-    b.box(mat("#1f9d61"), 1.32, 0.12, 2.82, 0, 0.42, 0, true).box(mat("#ffffff", { glow: -1 }), 0.44, 0.18, 0.22, 0, 1.18, 0);
+    carBody(mat("#e6b53a"), mat("#4b6478", { glow: -1.1 }))(b);
+    b.box(mat("#4b4f50"), 1.31, 0.05, 2.79, 0, 0.44, 0, true).box(mat("#ffffff", { glow: -1 }), 0.44, 0.18, 0.22, 0, 1.18, 0);
   },
   bus(b) {
-    const body = mat("#f6f3e6"), red = mat("#d8402f"), glass = mat("#6f9ab5", { glow: -1.6 });
+    const body = mat("#8db55c"), red = mat("#eee8d8"), glass = mat("#56707c", { glow: -1.6 });
     for (const x of [-0.72, 0.72]) for (const z of [-1.5, 1.5]) b.box(mat("#2b3137"), 0.24, 0.56, 0.6, x, 0, z);
     b.box(body, 1.66, 1.75, 5, 0, 0.26, 0, true).box(red, 1.68, 0.36, 5.02, 0, 0.46, 0, true).box(mat("#d9d5c6"), 1.2, 0.12, 3.4, 0, 2.01, -0.2);
     for (const s of [-1, 1]) for (let i = 0; i < 5; i++) b.panel(glass, 0.78, 0.66, s * 0.845, 1.38, -1.9 + i * 0.92, s * (Math.PI / 2));
