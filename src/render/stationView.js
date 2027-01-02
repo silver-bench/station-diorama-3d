@@ -3,11 +3,13 @@ import { DIRS, footprint, footprintCells, frontCells, placementCenter, rotToRadi
 import { tramPoint } from "../core/world/linePath.js";
 import { planYard } from "../core/world/yard.js";
 import { planSupports } from "../core/world/supports.js";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { pickBubbles } from "./bubblePick.js";
 import { BADGE_SIZE, createBadge, createCoinText } from "./bubbles.js";
 import { COLORS, SOLID, canvasTexture, mat, setFaded } from "./materials.js";
 import { Marks, markList } from "./marks.js";
+import { MARGIN } from "./frame.js";
+import { CLIP } from "./materials.js";
+import { mergeInstances } from "./mergeInstances.js";
 import { Mesher } from "./mesher.js";
 import { Crowd, personLook } from "./people.js";
 import { buildOutside } from "./outsideView.js";
@@ -17,7 +19,7 @@ import { TRACKS } from "./tracks.js";
 import { createTrain } from "./trainModel.js";
 
 const M4 = new THREE.Matrix4(), QT = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), S = new THREE.Vector3(), V = new THREE.Vector3();
-const EXTEND = 48; // マップの外へのばす線路の長さ
+const EXTEND = MARGIN.side; // マップの外へのばす線路の長さ（木の枠まで）
 const POP_TIME = 0.55;
 const POPUP_MAX = 8;
 const WHITE = new THREE.Color("#ffffff"), ERASE = new THREE.Color("#ff2a1f");
@@ -88,7 +90,7 @@ export class StationView {
     }
     this.marked = new Set();
     this.pickables = [];
-    this.props = new Map(); // 階 → まとめて 1 回で描く小物（addProps）
+    this.merges = new Map(); // "階|まとめ方" → まとめて 1 回で描くパーツ（addMerged）
     this.gates.clear();
     this.lifts.clear();
 
@@ -107,13 +109,13 @@ export class StationView {
       }
     }
     for (const b of batches.values()) this.addBatch(b);
-    this.addProps();
+    this.addMerged();
     this.addFlaps(flaps);
     this.addLifts(lifts);
     this.addStructure(this.addLights());
     this.cabins = buildOutside(this.sim.outside, { ground: this.levels.get(0), deck: this.levels.get(1), tall: this.stairs.get(0) });
     for (const c of this.cabins) c.y = 0;
-    this.world.setArea(this.sim.progress.nextArea, this.sim.outside.rows, this.sim.outside, this.sim.town.hasRoad, planYard(this.map, this.sim.outside, this.sim.town.plaza));
+    this.world.setArea(this.sim.progress.nextArea, this.sim.outside.rows, this.sim.outside, this.sim.town, planYard(this.map, this.sim.outside, this.sim.town.plaza));
     this.town.refresh();
     this.applyView();
   }
@@ -146,9 +148,10 @@ export class StationView {
       m.castShadow = part.slot !== "floor" && part.shadow !== false && !material.transparent;
       m.receiveShadow = true;
       this.pickables.push(m);
-      if (part.slot === "object" && part.shadow === false && material === SOLID && !part.gate) {
-        if (!this.props.has(floor)) this.props.set(floor, { layer, meshes: [] });
-        this.props.get(floor).meshes.push(m);
+      if (material === SOLID && part.behavior !== "vertical") {
+        const kind = part.slot !== "object" ? "floor" : m.castShadow ? "solid" : "prop", id = `${floor}|${kind}`;
+        if (!this.merges.has(id)) this.merges.set(id, { layer, cast: m.castShadow, meshes: [] });
+        this.merges.get(id).meshes.push(m);
       }
     }
     if (part.slot === "edge") {
@@ -161,23 +164,25 @@ export class StationView {
   }
 
   /**
-   * 影のない小物（じはんき・ベンチ・かざり など）は、階ごとに 1 つの形へまとめ、種類がふえても 1 回で描く。
+   * 動かないパーツは、階ごとに 3つの形（床・線路・さく / 影のある お店や改札 / 影のない小物）へまとめ、種類がふえても 1 回ずつで描く。
    * もとの種類ごとの形は 見えないまま タップの判定に使い、はずむ間と 赤くする間だけ、入れかえて見せる（syncProps）。
    */
-  addProps() {
-    for (const [floor, p] of this.props) {
-      if (p.meshes.length < 2) { this.props.delete(floor); continue; }
-      const list = p.meshes.flatMap((m) => m.userData.pids.map((_, i) => { m.getMatrixAt(i, M4); return m.geometry.clone().applyMatrix4(M4); }));
-      p.merged = new THREE.Mesh(mergeGeometries(list), SOLID);
-      for (const g of list) g.dispose();
+  addMerged() {
+    for (const [id, p] of this.merges) {
+      if (p.meshes.length < 2) { this.merges.delete(id); continue; }
+      p.merged = new THREE.Mesh(mergeInstances(p.meshes), SOLID);
+      p.merged.castShadow = p.cast;
       p.merged.receiveShadow = p.merged.userData.own = true;
       p.layer.add(p.merged);
     }
     this.syncProps();
   }
 
+  /** 影のない小物だけの、階 → まとめ。 */
+  get props() { return new Map([...this.merges].filter(([id]) => id.endsWith("|prop")).map(([id, p]) => [Number(id.split("|")[0]), p])); }
+
   syncProps() {
-    for (const { merged, meshes } of this.props.values()) {
+    for (const { merged, meshes } of this.merges.values()) {
       const busy = meshes.some((m) => m.userData.pids.some((id) => this.marked.has(id) || this.bounces.has(id)));
       merged.visible = !busy;
       for (const m of meshes) m.visible = busy;
@@ -260,7 +265,7 @@ export class StationView {
       }
     }
     // 柱は、同じ x の左右を梁でつなぐ
-    const legs = sim.town.legs.filter((l) => l.f === f), byX = new Map();
+    const legs = sim.town.legs.filter((l) => l.f === f && l.x > 2 - EXTEND && l.x < grid.width + EXTEND - 2), byX = new Map();
     for (const l of legs) byX.set(`${l.x}|${l.center}`, [...(byX.get(`${l.x}|${l.center}`) ?? []), l]);
     for (const pair of byX.values()) {
       const zs = [pair[0].center - 1.4, pair[0].center + 1.4, ...pair.map((l) => l.z)], a = Math.min(...zs), e = Math.max(...zs), x = pair[0].x - grid.originX;
@@ -540,8 +545,8 @@ export class StationView {
         this.applyTrainView(t, made);
       }
       const v = this.trains.get(t);
-      v.root.visible = t.phase !== "away" && (this.view === "all" || t.f <= this.view);
       const at = this.trainPoint(t, 0);
+      v.root.visible = this.inBoard(t, at) && (this.view === "all" || t.f <= this.view);
       if (v.bends) this.bendTrain(t, v);
       else {
         v.root.position.set(at.x, at.y, at.z);
@@ -549,6 +554,12 @@ export class StationView {
       }
       v.setDoors(t.doorOpen, new Set(t.doors.map((d) => d.side)));
     }
+  }
+
+  /** 電車が、木の枠の中に少しでも見えているか。 */
+  inBoard(t, at = this.trainPoint(t, 0)) {
+    const half = (t.spec.cars * t.spec.carLength) / 2 + 3, { x, y, z, w } = CLIP.value;
+    return t.phase !== "away" && at.x + half > x && at.x - half < y && at.z + half > z && at.z - half < w;
   }
 
   /** 編成の中心から off だけ前の、線路の上の位置と向き。LRT は、駅の外で道路へ曲がる。 */

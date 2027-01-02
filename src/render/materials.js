@@ -39,13 +39,34 @@ const PLAIN = { u: WHITE.u + WHITE.w / 2, v: WHITE.v + WHITE.h / 2, w: 0, h: 0 }
 /** 夜の度合い（0 = 昼、1 = 夜）。world.js が変える。 */
 export const NIGHT = { value: 0 };
 
-export const SOLID = new THREE.MeshLambertMaterial({ map: atlasTexture, vertexColors: true });
-SOLID.onBeforeCompile = (s) => {
+/** 電車を切る四角 [x の始まり, 終わり, z の始まり, 終わり]（ワールド座標）。木の枠の中だけに見せる。frame.js が変える。 */
+export const CLIP = { value: new THREE.Vector4(-1e4, 1e4, -1e4, 1e4) };
+
+const solid = () => new THREE.MeshLambertMaterial({ map: atlasTexture, vertexColors: true });
+const night = (s) => {
   s.uniforms.uNight = NIGHT;
   s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute float glow;\nvarying float vGlow;")
     .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGlow = glow;");
   s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uNight;\nvarying float vGlow;")
     .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\nif (vGlow < -1.01) diffuseColor.rgb *= 1.0 - 0.85 * uNight;\ntotalEmissiveRadiance += diffuseColor.rgb * (vGlow >= 0.0 ? vGlow * (1.0 + uNight * 0.7) : vGlow >= -1.01 ? -vGlow * uNight : 0.0) + vec3(1.0, 0.58, 0.2) * max(0.0, -vGlow - 1.0) * uNight;");
+};
+export const SOLID = solid();
+SOLID.onBeforeCompile = (s) => night(s);
+
+/** 電車だけの SOLID。枠の外へ出た分を描かない。 */
+export const TRAIN = solid();
+TRAIN.onBeforeCompile = (s) => {
+  night(s);
+  s.uniforms.uClip = CLIP;
+  s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vAt;")
+    .replace("#include <project_vertex>", `#include <project_vertex>
+vec4 clipAt = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+  clipAt = instanceMatrix * clipAt;
+#endif
+vAt = (modelMatrix * clipAt).xz;`);
+  s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform vec4 uClip;\nvarying vec2 vAt;")
+    .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nif (vAt.x < uClip.x || vAt.x > uClip.y || vAt.y < uClip.z || vAt.y > uClip.w) discard;");
 };
 
 /**
@@ -81,8 +102,8 @@ export function bake(geometry, { color, glow, region }) {
 }
 
 export const COLORS = {
-  tile: "#e4e8ea", steel: "#c3ccd3", steelDark: "#8b98a3", white: "#ffffff", yellow: "#ffd02e", red: "#e8453c",
-  blue: "#2f86e0", green: "#1f9d61", wood: "#c98d4f", dark: "#38434d", ballast: "#a89c8e", sleeper: "#7a5a41", glass: "#a9def5",
+  tile: "#ddd6ca", steel: "#bcbfbd", steelDark: "#858b8e", white: "#f5f1e8", yellow: "#e8bd45", red: "#c5513f",
+  blue: "#4a7ba8", green: "#3a8564", wood: "#b9824e", dark: "#41474b", ballast: "#a3978a", sleeper: "#76563d", glass: "#b4d6d8",
 };
 
 const FONT = '"Hiragino Maru Gothic ProN", "BIZ UDPGothic", "Yu Gothic UI", "Meiryo", sans-serif';

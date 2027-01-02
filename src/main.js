@@ -19,7 +19,7 @@ import { FacingGuide } from "./render/facingGuide.js";
 import { PartLibrary } from "./render/partLibrary.js";
 import { GuidePlates, PlacementPreview, StationView } from "./render/stationView.js";
 import { AutoQuality, LEVELS } from "./render/quality.js";
-import { World } from "./render/world.js";
+import { TIMES, World } from "./render/world.js";
 import { Progress } from "./core/sim/progress.js";
 import { QUEST_KINDS, baseReward, rewardFor } from "./core/sim/quests.js";
 import { Simulation } from "./core/sim/simulation.js";
@@ -40,6 +40,8 @@ async function loadJson(path) {
 
 /** はじめに えらんでおくパーツ（チュートリアル中は、そのステップのパーツに変わる）。 */
 const START_PART = "vending_machine";
+/** その日の電車が、あと何本になったら夕方の光にするか。 */
+const EVENING = 2;
 
 /** おもに指で さわる機械か。タッチもできる PC は、マウスとして案内する。 */
 const byFinger = () => matchMedia("(pointer: coarse)").matches;
@@ -241,7 +243,7 @@ class Game {
 
   bindEvents() {
     const { bus, audio, view } = this;
-    bus.on("progress", () => { this.ui.setProgress(this.progress); this.requestSave(); });
+    bus.on("progress", () => { this.ui.setProgress(this.progress); this.refreshSky(); this.requestSave(); });
     bus.on("train:arriving", () => { audio.play("bell"); if (Math.random() < 0.4) this.say("arrive"); });
     bus.on("train:stopped", () => audio.play("door"));
     bus.on("gate:pass", ({ p, coins }) => { audio.play("gate"); view.popup(`+${coins}🪙`, p.pos); });
@@ -607,7 +609,7 @@ class Game {
 
   /** おいかける相手。走っている電車、いなければ道路のバスや車。見えなくなるまで、同じ電車を追う。 */
   chaseTarget() {
-    const trains = this.sim.trains.trains.filter((t) => t.phase !== "away");
+    const trains = this.sim.trains.trains.filter((t) => this.view.inBoard(t));
     if (!trains.includes(this.chased)) this.chased = trains.find((t) => t.phase === "arriving") ?? trains[0] ?? null;
     const f = this.chased?.f ?? 0, view = this.chased && f < this.map.usedTop ? f : "all";
     if (view !== this.viewMode) this.setView(view); // 上の階の床や柱で、電車がかくれないように
@@ -619,9 +621,15 @@ class Game {
     return car ? { x: car.x - this.grid.originX, y: -1, z: car.z - this.grid.originZ, dx: car.dx, dz: car.dz } : null;
   }
 
+  /** 空と灯り。きょうの電車が、あと EVENING 本になったら夕方、終電のあとは夜。 */
+  refreshSky(instant = false) {
+    const { dayDone, trains, dayTrains } = this.progress;
+    this.world.setTime(dayDone ? TIMES.night : trains >= dayTrains - EVENING && !this.tutorial.active ? TIMES.dusk : TIMES.day, instant);
+  }
+
   /** 空の色、ボタン、音を、営業中か夜間工事かに合わせる。 */
   refreshNight(instant = false) {
-    this.world.setNight(this.progress.dayDone, instant);
+    this.refreshSky(instant);
     this.ui.setNight(this.progress.dayDone, !!this.daily.finished);
   }
 

@@ -1,5 +1,5 @@
 // 5つの画面サイズで実際に遊んで確かめる。 使い方: npm run e2e（全部） / npm run e2e -- iphone-day（下の ALL から選ぶ）
-// 画面は pc・iphone・ipad・fire（Fire HD 10 横）・firev（同 縦）。何もつけなければ配置・削除・音・ひきつぎ、-day は報告・夜・次の日・昇進・広い駅、-new は図鑑・ラッシュ・車両・むずかしさ、-lines は4つの路線・LRTの向き・3F・かんしょう、-check は えきチェックと とくべつな かざり、-tut は更地のチュートリアル・確認ダイアログ・国語の問題、-drill は えきちょうしつ・ドリル・じかんの ボーナス・画質・絵が消えたとき、fps は速さだけを1画面ずつ測る。
+// 画面は pc・iphone・ipad・fire（Fire HD 10 横）・firev（同 縦）。何もつけなければ配置・削除・音・ひきつぎ、-day は報告・夜・次の日・昇進・広い駅、-new は図鑑・ラッシュ・車両・むずかしさ、-lines は4つの路線・LRTの向き・3F・かんしょう、-check は えきチェックと とくべつな かざり、-tut は更地のチュートリアル・確認ダイアログ・国語の問題、-drill は えきちょうしつ・ドリル・じかんの ボーナス・画質・絵が消えたとき、-look は昼・1F・2F・3F・夕方・夜の定点撮影と、夕方の描画回数、fps は速さだけを1画面ずつ測る。
 // 1つずつ別々に起動すれば、同時に走らせられる（ポートとレポートは分かれる）。ただし FPS は低めに出るので、fps だけは単独で走らせる。
 // ブラウザは PC に入っている Edge を使う（BROWSER_CHANNEL=chrome で変更できる）。
 import { spawn } from "node:child_process";
@@ -7,7 +7,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-const ALL = [...["", "-day", "-new", "-lines", "-tut", "-drill", "-check"].flatMap((flow) => ["pc", "iphone", "ipad", "fire", "firev"].map((v) => v + flow)), "common", "fps"];
+const ALL = [...["", "-day", "-new", "-lines", "-tut", "-drill", "-check", "-look"].flatMap((flow) => ["pc", "iphone", "ipad", "fire", "firev"].map((v) => v + flow)), "common", "fps"];
 const only = process.argv.slice(2);
 if (only.some((n) => !ALL.includes(n))) throw new Error(`使えるのは ${ALL.join(" / ")}`);
 const wants = (name) => !only.length || only.includes(name);
@@ -1413,6 +1413,51 @@ async function fillStation(page) {
   });
 }
 
+/** 見た目の定点撮影。イメージ図と見くらべるための、同じ場所・同じ向きの絵。夕方は 電車も人も灯りもあり、いちばん重いので、描画の回数もたしかめる。 */
+async function lookFlow(page, options, result) {
+  const { name } = options;
+  const view = async (file, target, offset, floor = "all") => {
+    await page.evaluate(([t, o, f]) => { const g = window.game, c = g.rig.controls; g.setView(f); c.maxDistance = 400; c.target.set(...t); g.rig.camera.position.set(t[0] + o[0], t[1] + o[1], t[2] + o[2]); c.update(); }, [target, offset, floor]);
+    await page.waitForTimeout(500);
+    await shot(page, `${name}-look-${file}`);
+  };
+  const wide = options.viewport.width < options.viewport.height ? 2 : 1;
+  const bare = (on) => page.evaluate((on) => { document.getElementById("hud").style.visibility = document.getElementById("debugHud").style.visibility = on ? "hidden" : ""; }, on);
+  await bare(true);
+  await view("0-small", [0, 0, -2], [-32 * wide, 42 * wide, 50 * wide]);
+  await bare(false);
+  await page.evaluate(() => window.game.progress.addSmiles(200));
+  await page.waitForSelector("#card h2");
+  await modalButton(page, options, "やったー");
+  await page.waitForFunction(() => window.game.grid.width === 40);
+  await fillStation(page);
+  await page.evaluate(() => { const g = window.game; g.quality.choose("mid"); g.progress.countTrain = () => {}; });
+  await page.waitForFunction(() => window.game.sim.trains.trains.filter((t) => t.phase === "stopped").length >= 3, null, { timeout: 45000 });
+  await page.evaluate(() => { window.game.dayEnding = true; }); // 電車が止まったところで、時間を止める
+  await bare(true);
+  await view("1-day", [8, 2, 4], [-46 * wide, 50 * wide, 64 * wide]);
+  await view("2-1f", [-6, 1, 4], [-9, 9, 16], 0);
+  await view("3-2f", [18, 6, 15], [-11, 11, 19]);
+  await view("4-3f", [2, 11, 2], [-22, 8, 15]);
+  const sky = (k) => page.evaluate((k) => window.game.world.setTime(k, true), k);
+  await page.evaluate(() => { const g = window.game; g.progress.trains = g.progress.dayTrains - 2; g.refreshSky(true); });
+  check(`${name}: のこりの電車が 2本になると、夕方になる`, await page.evaluate(() => { const { world } = window.game; return world.time === 1 && world.night === 0.5; }));
+  await view("5-dusk", [8, 2, 4], [-46 * wide, 50 * wide, 64 * wide]);
+  await view("5b-dusk-near", [4, 2, 14], [-14, 15, 26]);
+  await sky(2);
+  await view("6-night", [8, 2, 4], [-46 * wide, 50 * wide, 64 * wide]);
+  await view("6b-night-near", [4, 2, 14], [-14, 15, 26]);
+  await sky(1);
+  await bare(false);
+  await page.evaluate(() => { const g = window.game; g.home(); g.dayEnding = false; });
+  for (const q of ["high", "low"]) {
+    await page.evaluate((q) => window.game.quality.choose(q), q);
+    result[`dusk-${q}`] = await measure(page, 3);
+    checkCalls(name, result, `dusk-${q}`, q === "low" ? 70 : 98);
+    check(`${name}: 夕方のいちばん大きな駅で、三角形は 26万以下（${q}）`, result[`dusk-${q}`].triangles <= 260000, String(result[`dusk-${q}`].triangles));
+  }
+}
+
 /** 書き出した文字列を読み込む。上書き確認のあと、ページが読み直される。 */
 async function importCode(page, options, code) {
   await press(page, options, "#menuBtn");
@@ -1598,6 +1643,15 @@ try {
     await press(page, options, "#startBtn");
     await page.waitForTimeout(2500);
     await stationFlow(page, options, result);
+    await context.close();
+  }
+
+  for (const options of VIEWPORTS.filter((v) => wants(`${v.name}-look`))) {
+    const { context, page } = await open(options);
+    const result = (report.viewports[`${options.name}-look`] = { layout: [] });
+    await press(page, options, "#startBtn");
+    await page.waitForTimeout(1500);
+    await lookFlow(page, options, result);
     await context.close();
   }
 

@@ -4,6 +4,7 @@ import { CARS } from "../core/sim/traffic.js";
 import { crossingRise, tramPoint } from "../core/world/linePath.js";
 import { BUILDINGS } from "../core/world/town.js";
 import { SOLID, fitText, mat, textureMat } from "./materials.js";
+import { frameOf, inFrame } from "./frame.js";
 import { Mesher } from "./mesher.js";
 import { RAIL } from "./tracks.js";
 
@@ -109,7 +110,7 @@ export class TownView {
     this.sim = sim;
     this.town = sim.town;
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), SOLID);
-    this.mesh.receiveShadow = true;
+    this.mesh.castShadow = this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;
     scene.add(this.mesh);
     this.cars = new Map();
@@ -144,14 +145,16 @@ export class TownView {
     this.key = town.key;
     const b = new Mesher();
     this.b = b;
+    const f = (this.frame = frameOf(town.grid));
+    this.lots = town.lots.filter((l) => inFrame(f, this.X(l.x + l.w / 2), this.Z(l.z + l.d / 2), Math.max(l.w, l.d) / 2 + 0.3));
     this.drawRoads(b);
-    for (const l of town.lots) {
+    for (const l of this.lots) {
       const def = BUILDINGS[l.kind], turn = l.rot % 2, cx = this.X(l.x + l.w / 2), cz = this.Z(l.z + l.d / 2);
       b.at(cx, GROUND, cz).flat(mat("#c9c9b4"), l.w + 0.9, l.d + 0.9, 0, 0.012, 0).flat(mat("#8aa772"), l.w + 0.9, l.d + 0.9, 0.55, 0.006, -0.6);
       b.at(cx, GROUND, cz, l.rot * (Math.PI / 2));
       BUILD[l.kind](b, { w: turn ? l.d : l.w, d: turn ? l.w : l.d, storey: def.storey, floors: l.floors, tone: l.tone });
     }
-    for (const t of town.trees) tree(b, { ...t, x: this.X(t.x), z: this.Z(t.z) });
+    for (const t of town.trees) if (inFrame(f, this.X(t.x), this.Z(t.z), t.s + 0.2)) tree(b, { ...t, x: this.X(t.x), z: this.Z(t.z) });
     for (const { x, z } of town.lamps) {
       b.at(this.X(x), GROUND, this.Z(z)).cyl(mat("#55626d"), 0.06, 2.9, 0, 0, 0, 6).box(mat("#fff3cf", { glow: -1 }), 0.34, 0.26, 0.34, 0, 2.9, 0, true).box(mat("#55626d"), 0.42, 0.07, 0.42, 0, 3.16, 0);
     }
@@ -164,6 +167,13 @@ export class TownView {
     this.mesh.geometry.dispose();
     this.mesh.geometry = b.build();
     this.b = null;
+  }
+
+  /** 四角の、木の枠に入る分。なければ null。 */
+  cut({ x, z, w, d }) {
+    const f = this.frame, ox = this.town.grid.originX, oz = this.town.grid.originZ;
+    const x0 = Math.max(x, f.x0 + ox), z0 = Math.max(z, f.z0 + oz), x1 = Math.min(x + w, f.x1 + ox), z1 = Math.min(z + d, f.z1 + oz);
+    return x1 > x0 && z1 > z0 ? { x: x0, z: z0, w: x1 - x0, d: z1 - z0 } : null;
   }
 
   rect(b, m, { x, z, w, d }, y) { b.at().flat(m, w, d, this.X(x + w / 2), y, this.Z(z + d / 2)); }
@@ -182,7 +192,9 @@ export class TownView {
       for (let x = -mid + 1; x < w + mid; x += 2) { dash(x, -mid, true); if (!island || x < island.x - 0.8 || x > island.x + island.w + 0.8) dash(x, d + mid, true); }
       for (let z = -mid + 1; z < d + mid; z += 2) if (!this.nearRail(z, 2.4)) { dash(-mid, z, false); dash(w + mid, z, false); }
     }
-    for (const r of town.avenues) {
+    for (const long of town.avenues) {
+      const r = this.cut(long);
+      if (!r) continue;
       this.rect(b, asphalt, r, ROAD - 0.004);
       for (const s of [0, 1]) this.rect(b, curb, r.w > r.d ? { ...r, z: r.z + s * (r.d - 0.12), d: 0.12 } : { ...r, x: r.x + s * (r.w - 0.12), w: 0.12 }, ROAD + 0.006);
     }
@@ -223,10 +235,11 @@ export class TownView {
     for (const s of [-1, 1]) {
       // 曲がるところは細かく、まっすぐなところはあらく区切る。
       const stops = [0];
-      while (stops.at(-1) < far - width) { const o = stops.at(-1); stops.push(o + (o < 12 ? 0.5 : 3)); }
+      while (stops.at(-1) < far - width) { const o = stops.at(-1); stops.push(o + (o < 12 ? 0.5 : 1)); }
       const at = stops.map((o) => tramPoint(s < 0 ? -o : width + o, { width, z, turn, over, town: cfg }));
       for (let i = 0; i + 1 < at.length; i++) {
         const [p, q] = s < 0 ? [at[i + 1], at[i]] : [at[i], at[i + 1]];
+        if (![p, q].every((o) => inFrame(this.frame, this.X(o.x), this.Z(o.z)))) continue;
         // 進む向きの左（-1）と右（1）へ off だけずらした点
         const pt = (o, off, y) => [this.X(o.x - o.dz * off), ROAD + RAIL.top + o.y + y, this.Z(o.z + o.dx * off)];
         const strip = (m, a, c, y) => b.at().quad(m, pt(p, c, y), pt(q, c, y), pt(q, a, y), pt(p, a, y), [0, 1, 0]);

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { SOLID, fitText, mat, textureMat } from "./materials.js";
+import { TRAIN, fitText, mat, textureMat } from "./materials.js";
 import { Mesher } from "./mesher.js";
 import { RAIL } from "./tracks.js";
 
@@ -198,13 +198,13 @@ export function createTrain(spec) {
   if (!shapes.has(key)) shapes.set(key, buildShape(spec));
   const shape = shapes.get(key), root = new THREE.Group(), code = new THREE.Group();
   const bodies = shape.bodies.map(({ geometry, cars }) => {
-    const m = cars ? new THREE.InstancedMesh(geometry, SOLID, cars.length) : new THREE.Mesh(geometry, SOLID);
+    const m = cars ? new THREE.InstancedMesh(geometry, TRAIN, cars.length) : new THREE.Mesh(geometry, TRAIN);
     m.castShadow = m.receiveShadow = true;
     if (cars) m.frustumCulled = false;
     m.userData.cars = cars;
     return m;
   });
-  const doors = new THREE.InstancedMesh(shape.door, SOLID, shape.leaves.length);
+  const doors = new THREE.InstancedMesh(shape.door, TRAIN, shape.leaves.length);
   doors.receiveShadow = true;
   doors.frustumCulled = false;
   code.add(...bodies, doors);
