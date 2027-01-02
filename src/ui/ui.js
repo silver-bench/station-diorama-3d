@@ -575,7 +575,7 @@ export class UI {
     return this.modal(
       [el("h2", { textContent: "🌙 きょうも おつかれさま！" }), el("p", { className: "strong", textContent: `${h >= 17 ? "よる " : h >= 12 ? "ごご " : "ごぜん "}${timeText({ h: h > 12 ? h - 12 : h, m })}に じぶんで おわれたよ！` }),
         ...(report.finished.early ? [el("p", { className: "early", textContent: `🌟 7じ 30ぷん までに、30ぷん いないで おわれたね！ あしたの あさ ${this.config.daily.finishBonus + this.config.daily.earlyBonus}コイン！` })] : []),
-        reportBody(report, this.catalog, this.nameOf), this.talk(comment)],
+        reportBody(report, this.catalog, this.nameOf, this.icons), this.talk(comment)],
       [{ label: "おやすみなさい", value: true }],
     );
   }

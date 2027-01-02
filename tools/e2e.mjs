@@ -623,8 +623,8 @@ async function learnFlow(page, options, result) {
   await press(page, options, '#modes [data-mode="place"]');
   const shown = () => page.evaluate(() => [...document.querySelectorAll("#cards .part")].filter((b) => !b.hidden).length);
   const counts = [];
-  for (const g of ["rail", "build", "all"]) { await press(page, options, `#groups [data-group="${g}"]`); await page.waitForTimeout(150); counts.push(await shown()); if (g === "rail") { await page.waitForTimeout(400); await shot(page, `${name}-58-group-rail`); } }
-  check(`${name}: 「せんろ」「たてもの」「ぜんぶ」で、ならぶパーツがかわる`, counts[0] === 5 && counts[0] + counts[1] === counts[2] && counts[2] === 18, counts.join());
+  for (const g of ["rail", "build", "special", "all"]) { await press(page, options, `#groups [data-group="${g}"]`); await page.waitForTimeout(150); counts.push(await shown()); if (g === "rail") { await page.waitForTimeout(400); await shot(page, `${name}-58-group-rail`); } }
+  check(`${name}: 「せんろ」「たてもの」「とくべつ」「ぜんぶ」で、ならぶパーツがかわる`, counts.join() === "5,13,6,24", counts.join());
   result.layout.push(...(await layoutProblems(page)));
   await press(page, options, '#cards .part:has-text("LRTの")');
   const before = (await stateOf(page)).rows;
@@ -923,15 +923,17 @@ async function tutorialFlow(page, options, result) {
   await page.evaluate(() => { const g = window.game; g.selectGroup("build"); g.selectPart("vending_machine"); g.rotate(); });
   await tapCell(page, options, 0, 0);
   check(`${name}: パーツがならんでいても、かいてんボタンの場所は同じ`, (await turnAt()) === alone, `${alone} → ${await turnAt()}`);
-  const old = await page.evaluate(() => window.game.map.placements.size);
-  await press(page, options, "#menuBtn");
-  await page.waitForTimeout(300);
-  await press(page, options, '#card button:has-text("さいしょから")');
-  await card("92-reset-1");
-  await modalButton(page, options, "はい、もどす");
-  await card("93-reset-2");
-  await modalButton(page, options, "ほんとうに もどす");
-  await waitStep("hello");
+  const restart = async () => {
+    await press(page, options, "#menuBtn");
+    await page.waitForTimeout(300);
+    await press(page, options, '#card button:has-text("さいしょから")');
+    await card("92-reset-1");
+    await modalButton(page, options, "はい、もどす");
+    await card("93-reset-2");
+    await modalButton(page, options, "ほんとうに もどす");
+    await waitStep("hello");
+  };
+  await restart();
   await screen("94-reset-hello");
   // 「つぎへ」を押さずに「おく」を押しても、パーツバーが空にならず、そのまま線路を敷ける
   const bar = () => page.evaluate(() => { const g = window.game; return { mode: g.mode, step: g.tutorial.id, part: g.partId, cards: [...document.querySelectorAll("#cards .part")].filter((e) => e.getClientRects().length).map((e) => e.dataset.part).join(), preview: !!g.target, stroke: !!g.stroke }; });
@@ -943,6 +945,31 @@ async function tutorialFlow(page, options, result) {
   await dragCells(page, options, [0, 7], [23, 7]);
   await waitStep("edge");
   await screen("94b-reset-rail");
+  // そのまま、さいごの「かんりょう！」まで通せる
+  await dragCells(page, options, [7, 9], [16, 9]);
+  await waitStep("station");
+  await dragCells(page, options, [7, 10], [16, 13]);
+  await tapCell(page, options, 11, 11);
+  await tapCell(page, options, 13, 13);
+  await waitStep("train");
+  await waitStep("quest", 60000);
+  await page.waitForFunction(() => window.game.sim.service.waiting.length, null, { timeout: 20000 });
+  await page.evaluate(() => { window.game.openQuest(window.game.sim.service.waiting[0]); });
+  await page.waitForSelector("[data-option]");
+  const ask = await page.evaluate(() => window.game.sim.service.waiting.find((p) => p.quest.data).quest.data.answer);
+  await press(page, options, `[data-option="${ask}"]`);
+  await page.waitForSelector("#card .reward");
+  await modalButton(page, options, "どういたしまして");
+  await waitStep("finish");
+  await press(page, options, "#coachNext");
+  await waitStep("done");
+  const end = await bar();
+  check(`${name}: 「さいしょから」→「おく」から、チュートリアルを さいごまで通せる`, end.mode === "look" && !(await page.isVisible("#coach")) && (await page.evaluate(() => window.game.sim.trains.trains.length)) === 1, JSON.stringify(end));
+  await page.waitForTimeout(600);
+  const old = await page.evaluate(() => window.game.map.placements.size);
+  await restart();
+  await press(page, options, "#coachNext");
+  await waitStep("rail");
   await press(page, options, "#coachSkip");
   await card("95-skip");
   await modalButton(page, options, "はい、とばす");
@@ -1352,8 +1379,8 @@ const lookAtTown = async (page) => {
   await page.waitForTimeout(350);
 };
 
-/** 描画の回数。はじめの駅は 60、いちばん大きな駅と街は 100 まで。 */
-const checkCalls = (name, result, key, max = key === "big" || key === "bigNight" ? 100 : 60) => check(`${name}: ドローコール ${max} 以下（${key}）`, result[key].callsMax <= max, `平均 ${result[key].calls} / 最大 ${result[key].callsMax}`);
+/** 描画の回数。はじめの駅は 60、いちばん大きな駅と街は 98 まで。 */
+const checkCalls = (name, result, key, max = key === "big" || key === "bigNight" ? 98 : 60) => check(`${name}: ドローコール ${max} 以下（${key}）`, result[key].callsMax <= max, `平均 ${result[key].calls} / 最大 ${result[key].callsMax}`);
 
 /** 全種類のパーツを 3つの階に置いた、4つの路線の大きな駅（40x28 に広がってから使う）。 */
 async function fillStation(page) {
