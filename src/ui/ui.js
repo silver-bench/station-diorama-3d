@@ -4,7 +4,7 @@ import { el, setText } from "./dom.js";
 import { kanjiBook, kanjiStamp } from "./kanjiCard.js";
 import { questBody } from "./questCard.js";
 import { reportBody } from "./reportCard.js";
-import { capFace, castFace, drillPicker, goalList } from "./officeCard.js";
+import { castFace, drillPicker, goalList } from "./officeCard.js";
 import { stationBody } from "./stationCard.js";
 import { levelPicker } from "./levelCard.js";
 import { trainPicker } from "./trainCard.js";
@@ -325,7 +325,7 @@ export class UI {
 
   /** 師匠のことば。face（文字か、部品の配列）を渡すと、その人のことばになる。name は、ふきだしの上の名前。 */
   talk(text, face = null, name = null) {
-    return el("div", { className: "talk" }, el("span", { className: "face" }, ...(face ? [face].flat() : castFace("socho"))),
+    return el("div", { className: "talk" }, el("span", { className: "face" }, ...(face ? [face].flat() : castFace("socho") ?? [])),
       el("div", {}, ...(name ? [el("small", { className: "who", textContent: name })] : []), el("p", { textContent: text })));
   }
 
@@ -553,7 +553,7 @@ export class UI {
   /** news は、新しくできるようになったこと。 */
   rankUp(name, comment, news = []) {
     return this.modal(
-      [el("div", { className: "big" }, "🎉", el("span", { className: "me" }, ...capFace("👦")), "🎉"), el("h2", { textContent: `「${name}」に しょうしん！` }),
+      [el("div", { className: "big" }, "🎉", el("span", { className: "me" }, ...(castFace("player") ?? [])), "🎉"), el("h2", { textContent: `「${name}」に しょうしん！` }),
         el("p", { className: "strong", textContent: "🚧 こうじが おわって、えきが ひろがったよ！" }),
         ...(news.length ? [el("ul", { className: "unlocks" }, ...news.map((text) => el("li", { textContent: text })))] : []), this.talk(comment)],
       [{ label: "やったー！", value: true }],

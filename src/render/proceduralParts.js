@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { drawCast } from "./cast.js";
 import { COLORS as C, fitText, mat, textureMat } from "./materials.js";
 import { ShapeBuilder } from "./shapeBuilder.js";
 import { TRACKS } from "./tracks.js";
@@ -109,13 +110,8 @@ const PARTS = {
     }
     // 金ぞくの らっち（開いた形）
     b.bar(steel, 0.03, [0.36, 0.72, 0.8], [0.3, 0.72, 0.4]).box(brass, 0.07, 0.1, 0.07, 0.3, 0.67, 0.4);
-    // 駅員さん
-    const x = -0.42, z = 0.42;
-    b.box(mat("#2b3a55"), 0.17, 0.46, 0.13, x, 0, z).box(mat("#33508a"), 0.22, 0.5, 0.17, x, 0.86, z);
-    b.box(brass, 0.04, 0.04, 0.01, x + 0.04, 1.18, z + 0.09);
-    b.add(mat("#f6c79d"), new THREE.SphereGeometry(0.15, 12, 9), x, 1.52, z);
-    b.cyl(mat("#23365e"), 0.16, 0.1, x, 1.61, z, 12).box(dark, 0.2, 0.025, 0.11, x, 1.61, z + 0.15);
-    for (const s of [-1, 1]) b.add(mat("#2a2320"), new THREE.SphereGeometry(0.018, 6, 5), x + s * 0.05, 1.52, z + 0.142);
+    // きりこさん。木のさくの外がわから、通る人を見ている
+    drawCast(b, "kiriko", { x: -0.46, z: 0.42, ry: Math.PI / 2, scale: 0.95 });
     const sign = textMat("manual", 256, 80, "#7a4a28", "#fff6df", "かいさつ", 54);
     b.box(dark, 0.08, 1.75, 0.08, 0.44, 0, -0.86).panel(sign, 0.6, 0.2, 0.22, 1.72, -0.84).panel(sign, 0.6, 0.2, 0.22, 1.72, -0.88, Math.PI);
   },

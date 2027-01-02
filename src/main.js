@@ -27,6 +27,7 @@ import { StationCheck } from "./core/sim/stationCheck.js";
 import { DebugHud } from "./ui/debugHud.js";
 import { PointerInput, hitLevel } from "./ui/input.js";
 import { COACH, QUALITIES, QUESTS, REASONS, UNLOCKS } from "./ui/texts.js";
+import { setCastIcons } from "./ui/officeCard.js";
 import { UI } from "./ui/ui.js";
 import { Catalog } from "./core/world/catalog.js";
 import { Grid, footprint } from "./core/world/grid.js";
@@ -111,6 +112,7 @@ class Game {
     this.library = new PartLibrary(this.catalog, CONFIG);
     await this.library.load();
     const icons = this.library.makeIcons(renderer);
+    setCastIcons(this.library.makeCastIcons(renderer));
     this.trainIcons = this.library.makeTrainIcons(renderer, this.fleet.trains);
     this.guide = new FacingGuide(renderer, this.library, document.getElementById("facingView"));
 

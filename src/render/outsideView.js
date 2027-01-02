@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { rotToRadians } from "../core/world/grid.js";
+import { drawCast } from "./cast.js";
 import { wheelchairMat } from "./proceduralParts.js";
 import { COLORS as C, SOLID, mat, textureMat } from "./materials.js";
 import { ShapeBuilder } from "./shapeBuilder.js";
@@ -89,9 +90,10 @@ class Kit {
 
 /**
  * デッキ・外階段・エレベーター・1F の出入口のひさしを作る（地面は groundView.js）。ground / deck / tall は、それぞれを入れる表示の層。
+ * people は、1F に立つ登場人物 { id, x, y, z, ry }（stationView.js の castSpots）。
  * エレベーターのかごの一覧（{ x, z, y, mesh, i }）を返す。
  */
-export function buildOutside(outside, { ground, deck, tall }) {
+export function buildOutside(outside, { ground, deck, tall }, people = []) {
   const { grid, cfg } = outside, H = grid.floorHeight;
   const low = new Kit(), high = new Kit(), down = new Kit();
 
@@ -125,6 +127,7 @@ export function buildOutside(outside, { ground, deck, tall }) {
     if (a.kind !== "ground") continue;
     low.put(canopy, outside.centerOf(a.start), a.dir);
   }
+  for (const p of people) low.put((b) => drawCast(b, p.id, p), { x: 0, y: 0, z: 0 });
   low.addTo(ground);
   high.addTo(deck);
   down.addTo(tall);

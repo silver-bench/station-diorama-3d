@@ -7,6 +7,8 @@ import { pickBubbles } from "./bubblePick.js";
 import { BADGE_SIZE, createBadge, createCoinText } from "./bubbles.js";
 import { COLORS, SOLID, canvasTexture, mat, setFaded } from "./materials.js";
 import { Marks, markList } from "./marks.js";
+import { drawCast } from "./cast.js";
+import { rectCells } from "../core/world/outside.js";
 import { MARGIN } from "./frame.js";
 import { CLIP } from "./materials.js";
 import { mergeInstances } from "./mergeInstances.js";
@@ -112,12 +114,39 @@ export class StationView {
     this.addMerged();
     this.addFlaps(flaps);
     this.addLifts(lifts);
-    this.addStructure(this.addLights());
-    this.cabins = buildOutside(this.sim.outside, { ground: this.levels.get(0), deck: this.levels.get(1), tall: this.stairs.get(0) });
+    const yard = planYard(this.map, this.sim.outside, this.sim.town.plaza), people = this.castSpots(yard);
+    this.addStructure(this.addLights(), people);
+    this.cabins = buildOutside(this.sim.outside, { ground: this.levels.get(0), deck: this.levels.get(1), tall: this.stairs.get(0) }, people.filter((p) => p.f === 0));
     for (const c of this.cabins) c.y = 0;
-    this.world.setArea(this.sim.progress.nextArea, this.sim.outside.rows, this.sim.outside, this.sim.town, planYard(this.map, this.sim.outside, this.sim.town.plaza));
+    this.world.setArea(this.sim.progress.nextArea, this.sim.outside.rows, this.sim.outside, this.sim.town, yard);
     this.town.refresh();
     this.applyView();
+  }
+
+  /**
+   * 絵本の登場人物が立つ場所 { id, f, x, y, z, ry }。見た目だけで、おきゃくさんの道も 置ける場所も変えない。
+   * そうえきちょうと みならいは駅前の歩道、うめさんは最初の売店のカウンターの中、きりこさんは改札のとなり（手動改札なら、パーツの形に入っている）。
+   */
+  castSpots(yard) {
+    const { grid, map, sim: { outside } } = this, out = [], all = [...map.placements.values()], key = (c) => `${c.x},${c.z}`;
+    const keep = new Set([...outside.descents.flatMap((d) => rectCells(d.landing).map(key)), ...yard.street.flatMap((s) => [-1, 0, 1].map((k) => key({ x: s.x + k, z: s.z })))]);
+    const z = grid.depth + outside.cfg.sidewalk - 1, free = (x) => outside.isSidewalk(x, z) && ![outside.reserved, outside.paved, keep].some((s) => s.has(key({ x, z })));
+    const mid = Math.floor(grid.width / 2), x = Array.from({ length: grid.width - 4 }, (_, i) => i + 2).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid)).find((x) => free(x) && free(x + 1));
+    if (x !== undefined) out.push({ id: "socho", f: 0, x: grid.worldX(x), y: 0, z: grid.worldZ(z), ry: 0.35 }, { id: "player", f: 0, x: grid.worldX(x + 1), y: 0, z: grid.worldZ(z), ry: -0.2 });
+    const shop = all.find((pl) => pl.part === "kiosk_shop");
+    if (shop) {
+      const c = placementCenter(grid, map.part(shop), shop), ry = rotToRadians(shop.rot), dx = 0.42, dz = -0.2;
+      out.push({ id: "ume", f: shop.floor, x: c.x + Math.cos(ry) * dx + Math.sin(ry) * dz, y: c.y, z: c.z - Math.sin(ry) * dx + Math.cos(ry) * dz, ry });
+    }
+    const gates = all.filter((pl) => map.part(pl).gate === "ticket");
+    if (!gates.some((pl) => map.part(pl).manual)) for (const pl of gates) {
+      const part = map.part(pl), cells = footprintCells(part, pl.x, pl.z, pl.rot), side = DIRS[(pl.rot + 1) % 4];
+      const at = [1, -1].map((s) => ({ x: cells[0].x + side.dx * s, z: cells[0].z + side.dz * s })).find((c) => map.isFloor(pl.floor, c.x, c.z) && !map.objectAt(pl.floor, c.x, c.z));
+      if (!at) continue;
+      out.push({ id: "kiriko", f: pl.floor, x: grid.worldX(at.x), y: grid.floorY(pl.floor), z: grid.worldZ(at.z), ry: rotToRadians(pl.rot) });
+      break;
+    }
+    return out;
   }
 
   /** エレベーターの塔の高さ（いちばん上の階）。ふだんは 2F まで。3F の床につながっているときだけ、3F までのばす。 */
@@ -190,7 +219,7 @@ export class StationView {
   }
 
   /** 土台・柱・高架・ホーム灯・マップ外の線路。配置データにはなく、見た目のためだけに補う。階ごとに 1 つの形にまとめる。 */
-  addStructure(lamps) {
+  addStructure(lamps, people) {
     const { grid, map, sim } = this, supports = planSupports(map, sim.outside);
     for (const f of grid.levels) {
       const b = new Mesher(), y = grid.floorY(f);
@@ -207,6 +236,8 @@ export class StationView {
         b.at(l.x, y, l.z, rotToRadians(l.rot)).cyl(mat(COLORS.steelDark), 0.045, 2.9, 0, 0, 0, 8).box(mat(COLORS.steelDark), 0.1, 0.07, 0.75, 0, 2.86, 0.3, true);
         b.box(mat("#fff0c4", { glow: -1 }), 0.2, 0.09, 0.62, 0, 2.77, 0.34, true);
       }
+      b.at();
+      for (const p of people) if (f > 0 && p.f === f) drawCast(b, p.id, p);
       for (const g of map.brokenRows()) if (g.f === f) for (const x of g.marks) this.drawGapMark(b, grid.worldX(x), y, grid.worldZ(g.z));
       for (const r of f ? sim.town.high : sim.town.ground) if (r.f === f) this.drawWires(b, y - 1, grid.worldZ(r.z), f);
       for (const t of sim.trains.trains) {

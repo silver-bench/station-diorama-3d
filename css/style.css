@@ -36,7 +36,7 @@ i { font-style: normal; }
 
 #master { display: flex; gap: 8px; align-items: flex-start; text-align: left; background: none; padding: 0; }
 .face { position: relative; flex: none; width: 54px; height: 54px; border-radius: 50%; background: #fff; box-shadow: var(--shadow); font-size: 36px; line-height: 54px; text-align: center; }
-.face i { position: absolute; left: 13px; top: -17px; font-size: 25px; }
+.face img, .me img { display: block; width: 100%; height: 100%; border-radius: 50%; background: #dfe8e6; }
 #masterText { background: #fffbe6; border: 3px solid var(--yellow); border-radius: 4px 16px 16px 16px; padding: 5px 10px; font-size: 15px; line-height: 1.45; box-shadow: var(--shadow); }
 #master.quiet #masterText { display: none; }
 
@@ -285,9 +285,8 @@ body.night, html:has(body.night) { background: #25386b; }
 .emo.rock { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M3 25l4-12 9-7 9 5 4 12-5 5H8z' fill='%238c969d' stroke='%234b565e' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M10 14l6-4 5 3' fill='none' stroke='%23cfd6da' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E"); }
 
 /* 主人公の顔・話し手の名前 */
-.me { position: relative; display: inline-block; line-height: 1; } .me i { position: absolute; left: .14em; top: -.42em; font-size: .72em; }
+.me { display: inline-block; flex: none; width: 1.3em; height: 1.3em; line-height: 1; vertical-align: -.25em; }
 #rank { display: flex; align-items: center; justify-content: center; gap: 7px; } #rank b { min-width: 0; } #rank .me { font-size: 1.25em; margin-top: 4px; }
-.face .bag { left: auto; right: -6px; top: 24px; font-size: 20px; }
 #card .talk > div { flex: 1; min-width: 0; } #card .talk .who { display: block; margin: -6px 0 3px 4px; font-size: 14px; }
 #masterText:empty { display: none; }
 #masterText span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
@@ -327,7 +326,7 @@ body.night, html:has(body.night) { background: #25386b; }
   #left { width: 47vw; }
   #status { padding: 8px 10px; }
   #rank { font-size: 13px; } .num { font-size: 19px; } #dayLine { font-size: 13px; } #next small { font-size: 11px; }
-  .face { width: 42px; height: 42px; font-size: 28px; line-height: 42px; } .face i { left: 10px; top: -13px; font-size: 19px; }
+  .face { width: 42px; height: 42px; font-size: 28px; line-height: 42px; }
   #masterText { font-size: 13px; }
   #right { max-width: 48vw; gap: 7px; }
   .segment button { min-width: 0; padding: 0 9px; min-height: 44px; font-size: 16px; }
@@ -354,7 +353,7 @@ body.night, html:has(body.night) { background: #25386b; }
   #dayLine { font-size: 9px; } #trainDots { letter-spacing: 0; white-space: nowrap; } #trainDots span { display: none; } #trainDots::before { content: attr(data-text); font-size: 11px; font-weight: 700; letter-spacing: -.02em; }
   /* 右上のボタンの行の下に、師匠を小さく出す */
   #master { margin-top: 56px; align-items: center; gap: 6px; }
-  .face { width: 32px; height: 32px; font-size: 21px; line-height: 32px; } .face i { left: 8px; top: -9px; font-size: 14px; }
+  .face { width: 32px; height: 32px; font-size: 21px; line-height: 32px; }
   #masterText { border-width: 2px; border-radius: 4px 12px 12px 12px; padding: 4px 9px; font-size: 12px; line-height: 1.4; }
   #right { max-width: none; gap: 6px; }
   .segment { padding: 3px; border-radius: 14px; } .segment button { min-height: 44px; padding: 0 8px; font-size: 15px; }
@@ -416,7 +415,7 @@ body.night, html:has(body.night) { background: #25386b; }
 /* チュートリアル：駅長の枠。まん中の盤面をふさがないよう、左上に小さく出す（上のほかの部品はかくす） */
 #coach { position: absolute; z-index: 1; left: max(var(--pad), env(safe-area-inset-left)); top: calc(max(var(--pad), env(safe-area-inset-top)) + var(--news)); width: 424px; display: flex; gap: 8px; align-items: flex-start; pointer-events: none; }
 #coach .talkbox { flex: 1; min-width: 0; background: #fffbe6; border: 3px solid var(--yellow); border-radius: 4px 16px 16px 16px; padding: 5px 8px 6px; box-shadow: var(--shadow); pointer-events: auto; }
-#coach .face { width: 44px; height: 44px; font-size: 29px; line-height: 44px; } #coach .face i { left: 11px; top: -13px; font-size: 20px; }
+#coach .face { width: 44px; height: 44px; font-size: 29px; line-height: 44px; }
 #coach .head { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--sub); }
 #coachStep { padding: 1px 10px; border-radius: 10px; background: var(--green); color: #fff; font-size: 15px; }
 #coachCoins { margin-right: auto; color: var(--ink); font-size: 16px; }
@@ -447,7 +446,7 @@ body.tutorial #status, body.tutorial #master, body.tutorial #floors, body.tutori
   #masterText { max-width: min(62vw, 420px); }
   #quick { gap: 6px; } #quick .pill { min-height: 38px; }
   #coach { top: calc(max(var(--pad), env(safe-area-inset-top)) + var(--news) + 52px); width: auto; right: max(var(--pad), env(safe-area-inset-right)); gap: 6px; }
-  #coach .talkbox { padding: 3px 7px 5px; border-width: 2px; } #coach .face { width: 32px; height: 32px; font-size: 21px; line-height: 32px; } #coach .face i { left: 8px; top: -9px; font-size: 14px; }
+  #coach .talkbox { padding: 3px 7px 5px; border-width: 2px; } #coach .face { width: 32px; height: 32px; font-size: 21px; line-height: 32px; }
   #coach .head { font-size: 11px; } #coachStep { font-size: 12px; } #coachCoins { font-size: 13px; }
   #coachText { font-size: 13px; line-height: 1.4; margin: 2px 0 0; }
   #coach .head button { min-height: 36px; font-size: 13px; padding: 0 12px; }

@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { buildProcedural } from "./proceduralParts.js";
 import { toGroup } from "./shapeBuilder.js";
+import { CAST, drawCast } from "./cast.js";
+import { ShapeBuilder } from "./shapeBuilder.js";
 import { createTrain } from "./trainModel.js";
 
 /** パーツ id から見た目（{ geometry, material } の配列）を引く。GLB がだめなら仮モデルを使う。 */
@@ -65,14 +67,19 @@ export class PartLibrary {
     return renderIcons(renderer, this.catalog.parts.map((part) => [part.id, () => this.model(part)]));
   }
 
+  /** 登場人物の顔の絵。駅に立つ人形と同じ形を、胸から上だけ写す。 */
+  makeCastIcons(renderer) {
+    return renderIcons(renderer, CAST.map((id) => [id, () => toGroup(drawCast(new ShapeBuilder(), id, { same: true }).build())]), { w: 160, h: 160, dir: [0.22, 0.1, 1], zoom: 1, aim: new THREE.Sphere(new THREE.Vector3(0, 1.2, 0), 0.42) });
+  }
+
   /** 「でんしゃを かえる」用の、車両の絵。 */
   makeTrainIcons(renderer, trains) {
     return renderIcons(renderer, trains.map((t) => [t.id, () => createTrain(t).root]), { w: 320, h: 150, dir: [1.25, 0.5, 1.5], zoom: 0.62 });
   }
 }
 
-/** list は [id, 形を作る関数]。id → 画像（data URL）の表を返す。 */
-function renderIcons(renderer, list, { w = 176, h = 176, dir = [0.62, 0.55, 1], zoom = 0.92 } = {}) {
+/** list は [id, 形を作る関数]。aim は、写すところ（なければ全体）。id → 画像（data URL）の表を返す。 */
+function renderIcons(renderer, list, { w = 176, h = 176, dir = [0.62, 0.55, 1], zoom = 0.92, aim = null } = {}) {
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight("#ffffff", "#b8c4cc", 2.2));
   const sun = new THREE.DirectionalLight("#ffffff", 2.2);
@@ -87,7 +94,7 @@ function renderIcons(renderer, list, { w = 176, h = 176, dir = [0.62, 0.55, 1], 
   for (const [id, make] of list) {
     const m = make();
     scene.add(m);
-    const ball = new THREE.Box3().setFromObject(m).getBoundingSphere(new THREE.Sphere());
+    const ball = aim ?? new THREE.Box3().setFromObject(m).getBoundingSphere(new THREE.Sphere());
     const d = (ball.radius / Math.sin(THREE.MathUtils.degToRad(14))) * zoom;
     cam.position.copy(ball.center).addScaledVector(new THREE.Vector3(...dir).normalize(), d);
     cam.lookAt(ball.center);

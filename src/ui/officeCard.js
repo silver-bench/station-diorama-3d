@@ -2,11 +2,14 @@
 import { el } from "./dom.js";
 import { minuteText } from "../core/sim/quests.js";
 
-/** ぼうしをかぶった顔。主人公と そうえきちょうと きりこさん。 */
-export const capFace = (face) => [face, el("i", { textContent: "🧢" })];
-const PEOPLE = { player: capFace.bind(null, "👦"), socho: capFace.bind(null, "👴"), kiriko: capFace.bind(null, "👩"), ume: () => ["👵"], tokotoko: () => ["🧑", el("i", { className: "bag", textContent: "🎒" })], kodomo: () => ["🧒"] };
-/** 登場人物（data/characters.json）の顔。 */
-export const castFace = (id) => PEOPLE[id]?.() ?? null;
+let pictures = new Map();
+/** 登場人物（data/characters.json）の顔の絵（id → 画像）をもらい、画面の中の data-cast にも入れる。 */
+export function setCastIcons(icons) {
+  pictures = icons;
+  for (const at of document.querySelectorAll("[data-cast]")) at.replaceChildren(...castFace(at.dataset.cast) ?? []);
+}
+/** 登場人物の顔。いなければ null。 */
+export const castFace = (id) => (pictures.has(id) ? [el("img", { src: pictures.get(id), alt: "" })] : null);
 
 const meter = (name, now, max, text) => {
   const bar = el("div", { className: "meter" }, el("span"));

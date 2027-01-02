@@ -60,5 +60,5 @@ const DRAW = {
 const SIZE = { player: 0.86, socho: 1.12, kiriko: 1.04, ume: 0.96, tokotoko: 1.05, kodomo: 0.8 };
 export const CAST = Object.keys(DRAW);
 
-/** ShapeBuilder に、その人を書きこむ。at は { x, y, z, ry }。 */
-export function drawCast(b, id, at = {}) { DRAW[id](putInto(b, { ...at, scale: SIZE[id] * (at.scale ?? 1) })); return b; }
+/** ShapeBuilder に、その人を書きこむ。at は { x, y, z, ry, scale }。same なら、背たけを みんな同じにする（顔の絵用）。 */
+export function drawCast(b, id, at = {}) { DRAW[id](putInto(b, { ...at, scale: at.same ? 1 : SIZE[id] * (at.scale ?? 1) })); return b; }
