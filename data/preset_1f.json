@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "map": {
+    "width": 24,
+    "depth": 16
+  },
+  "comment": "チュートリアルをスキップしたときの、1F だけの単線駅。場所は、おてほん（core/tutorial.js の LAYOUT）と同じ。",
+  "fill": [
+    {
+      "part": "rail_jr",
+      "floor": 0,
+      "x": [
+        0,
+        23
+      ],
+      "z": [
+        6,
+        6
+      ],
+      "rot": 0,
+      "step": [
+        4,
+        1
+      ]
+    },
+    {
+      "part": "platform_edge",
+      "floor": 0,
+      "x": [
+        7,
+        16
+      ],
+      "z": [
+        9,
+        9
+      ],
+      "rot": 2
+    },
+    {
+      "part": "floor_normal",
+      "floor": 0,
+      "x": [
+        7,
+        16
+      ],
+      "z": [
+        10,
+        13
+      ],
+      "rot": 0
+    },
+    {
+      "part": "manual_gate",
+      "floor": 0,
+      "x": [
+        11,
+        11
+      ],
+      "z": [
+        11,
+        11
+      ],
+      "rot": 0
+    },
+    {
+      "part": "station_exit",
+      "floor": 0,
+      "x": [
+        13,
+        13
+      ],
+      "z": [
+        13,
+        13
+      ],
+      "rot": 0
+    },
+    {
+      "part": "station_sign",
+      "floor": 0,
+      "x": [
+        8,
+        8
+      ],
+      "z": [
+        10,
+        10
+      ],
+      "rot": 0
+    }
+  ]
+}

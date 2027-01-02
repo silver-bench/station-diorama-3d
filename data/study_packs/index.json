@@ -1,8 +1,14 @@
 {
-  "version": 1,
+  "version": 2,
   "packs": [
     "g1_katakana",
+    "g1_lookalike",
+    "g1_long_vowels",
     "g1_particles",
+    "g1_counters",
+    "g1_word_order",
+    "g1_connectives",
+    "g1_subject",
     "g1_opposites",
     "g1_notices"
   ]

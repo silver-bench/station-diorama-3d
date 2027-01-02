@@ -4,7 +4,7 @@ const FLOOR_HEIGHT = 5;
 /** 階の定義。階の番号は level（1F = 0）で、床の高さは level × 5m。unlock は、使えるようになる階級の番号。B1F（-1）は行を足して拡張する。 */
 const FLOORS = [
   { label: "1F", level: 0 },
-  { label: "2F", level: 1 },
+  { label: "2F", level: 1, unlock: 1 },
   { label: "3F", level: 2, unlock: 3 },
 ].map((f) => ({ ...f, y: f.level * FLOOR_HEIGHT }));
 
@@ -18,11 +18,11 @@ export const CONFIG = {
   economy: { startCoins: 300, refundRate: 1, testCoins: 99999 },
 
   ranks: [
-    { min: 0, name: "みならい えきちょう", area: { width: 24, depth: 16 } },
-    { min: 20, name: "えきいん", area: { width: 32, depth: 16 } },
-    { min: 50, name: "じょやく", area: { width: 32, depth: 24 } },
-    { min: 100, name: "えきちょう", area: { width: 36, depth: 24 } },
-    { min: 200, name: "うつのみや エリアちょう", area: { width: 40, depth: 28 } },
+    { min: 0, name: "みならい えきちょう", short: "みならい", area: { width: 24, depth: 16 } },
+    { min: 20, name: "えきちょう ほさ", short: "ほさ", area: { width: 32, depth: 16 } },
+    { min: 50, name: "ふく えきちょう", short: "ふくえきちょう", area: { width: 32, depth: 24 } },
+    { min: 100, name: "えきちょう", short: "えきちょう", area: { width: 36, depth: 24 } },
+    { min: 200, name: "うつのみや エリアちょう", short: "エリアちょう", area: { width: 40, depth: 28 } },
   ],
 
   /**
@@ -52,6 +52,17 @@ export const CONFIG = {
     levels: 10,
     coins: { study: [20, 70], clock: [25, 80], change: [25, 80], kanji: [20, 70], count: [25, 80], lost: [20, 70], access: [20, 70], stock: [25, 80], family: [25, 80], seats: [25, 80] },
   },
+
+  /**
+   * 1日の上限と、問題を たくさん といたときの コインの へりかた。smiles は昇進に数える えがおで、guest（お客さん・お店）と study（べんきょう）に分ける。
+   * 合計 30 は、階級のあいだ（20・30・50・100）より大きくならないので、昇進は1日に1回まで。
+   * coins は、きょう何問目までか（upTo）と、その間の割合（rate）か決まった額（flat）。「❗」とドリルをいっしょに数える。
+   * kokugoLevel：国語は むずかしさで問題があまり変わらないので、報酬はこのレベルまで。
+   */
+  limits: { smiles: { guest: 10, study: 20 }, coins: [{ upTo: 10, rate: 1 }, { upTo: 20, rate: 0.5 }, { upTo: 40, flat: 5 }], kokugoLevel: 5 },
+
+  /** こくごドリル。1セット size 問。さいごまで とくと smiles。review は、まえに まちがえた問題を先に出す数。 */
+  drill: { size: 5, smiles: 2, review: 2 },
 
   /**
    * 「べんきょうの しかた」ごとの教科の割合（国語 / 算数 / どちらでもない おしごと）。rushMath は こくごメインの、
@@ -84,8 +95,9 @@ export const CONFIG = {
     ],
     reportCoins: 50,
     finishBonus: 100,
-    earlyBonus: 50,
-    earlyHour: 20,
+    // よる 7じ30ぷん までに、あそんだ時間が 30ぷん いないで おわれたとき。grace は、おわったあとに ながめていても よい秒数。
+    earlyBonus: 100,
+    early: { time: "19:30", minutes: 30, grace: 120, warn: 5 },
   },
 
   train: {

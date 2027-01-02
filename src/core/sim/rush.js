@@ -6,8 +6,8 @@ import { reducedReward, topicsOf } from "./topics.js";
  * おすと 3問つづけて出る。とちゅうで「あとで」を押しても、ボタンが残っている間は、同じ問題から続けられる。
  */
 export class RushSystem {
-  constructor({ trains, progress, book, study, settings, bus, config, random = Math.random }) {
-    Object.assign(this, { trains, progress, book, study, settings, bus, random });
+  constructor({ trains, progress, book, study, settings, log, bus, config, random = Math.random }) {
+    Object.assign(this, { trains, progress, book, study, settings, log, bus, random });
     this.mix = config.study;
     /** 出さない時間（チュートリアル中）。Simulation が登録する。 */
     this.quiet = () => false;
@@ -97,16 +97,21 @@ export class RushSystem {
     if (!o?.quests) return { ok: false, hint: "" };
     const quest = o.quests[o.i], result = judgeQuest(quest, value);
     if (!result.ok) {
-      if (quest.input === "choice") o.missed = true;
+      if (quest.input !== "coins") o.missed = true;
+      o.wrong = true;
+      this.log.miss(quest);
       return result;
     }
+    this.log.solve(quest, !o.wrong, false);
+    this.progress.help(quest.kind);
+    o.wrong = false;
     const char = quest.char ?? null;
     if (++o.i < this.total) return { ok: true, done: false, char };
     // ボーナスは、3問のうちの いちばん低いレベルで決まる。
-    const full = rewardFor(this.cfg.coins, Math.min(...o.quests.map((q) => q.level))), coins = o.missed ? reducedReward(full) : full, { smiles } = this.cfg;
+    const full = rewardFor(this.cfg.coins, Math.min(...o.quests.map((q) => q.level))), coins = o.missed ? reducedReward(full) : full;
     this.close();
     this.progress.earn(coins);
-    this.progress.addSmiles(smiles);
+    const smiles = this.progress.gain("study", this.cfg.smiles);
     return { ok: true, done: true, coins, smiles, char, reduced: !!o.missed };
   }
 

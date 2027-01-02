@@ -176,15 +176,20 @@ export class PassengerSystem {
   /** need を満たす施設のうち、空いていて行けるところへ向かう。 */
   goUse(p, need) {
     const cells = [];
+    let soldOut = false;
     for (const pl of this.map.placements.values()) {
       const part = this.map.part(pl);
       if (part.effect?.need !== need) continue;
+      if (this.progress.soldOut(shopKey(pl), part)) { soldOut = true; continue; }
       frontCells(part, pl).forEach((c, seat) => {
         const taken = this.list.some((q) => q !== p && q.goal?.pid === pl.id && q.goal.seat === seat);
         if (!taken) cells.push({ f: pl.floor, ...c, paid: p.paid, pid: pl.id, seat });
       });
     }
-    if (!cells.length) return false;
+    if (!cells.length) {
+      if (soldOut) p.need = p.bubble = null; // きょうは売り切れ。困りごとにはしない
+      return false;
+    }
     const path = this.nav.findPath({ ...p.cell, paid: p.paid }, cells, { noStairs: p.noStairs });
     // 改札を出入りしてまでは行かない。
     if (!path || path.steps.some((s) => s.link?.kind === "gate")) return false;
@@ -204,7 +209,7 @@ export class PassengerSystem {
       if (p.shopsSeen.has(pl.id)) continue;
       p.shopsSeen.add(pl.id);
       const part = this.map.part(pl);
-      if (this.random() >= part.effect.lure) continue;
+      if (this.random() >= part.effect.lure || this.progress.soldOut(shopKey(pl), part)) continue;
       const taken = new Set(this.list.filter((q) => q !== p && q.goal?.pid === pl.id).map((q) => q.goal.seat));
       const cells = frontCells(part, pl).map((c, seat) => ({ f: pl.floor, ...c, paid: p.paid, pid: pl.id, seat })).filter((c) => !taken.has(c.seat));
       const path = cells.length && this.nav.findPath({ ...p.cell, paid: p.paid }, cells, { noStairs: p.noStairs });
@@ -320,10 +325,12 @@ export class PassengerSystem {
     p.gone = true;
   }
 
-  thank(p, smiles, coins = 0) {
+  /** お礼。source は、えがおの上限の種類（config.limits.smiles）。じっさいに増えた えがおを返す。 */
+  thank(p, smiles, coins = 0, source = "guest") {
     this.progress.earn(coins);
-    this.progress.addSmiles(smiles);
+    const gained = this.progress.gain(source, smiles);
     this.bus.emit("thanks", { p, smiles, coins });
+    return gained;
   }
 
   // ---- 毎フレーム ----
@@ -401,7 +408,7 @@ export class PassengerSystem {
     if (p.needT > 0) return false;
     p.needT = 1.5;
     if (this.goUse(p, p.need)) return true;
-    if (!p.bubble) this.worry(p, p.need);
+    if (!p.bubble && p.need) this.worry(p, p.need);
     return false;
   }
 
@@ -564,13 +571,15 @@ export class PassengerSystem {
   }
 
   satisfy(p, pl) {
-    const { effect, upkeep } = this.map.part(pl);
+    const part = this.map.part(pl), { effect, upkeep } = part, empty = this.progress.soldOut(shopKey(pl), part); // ならんでいる間に売り切れたら、買えない
     if (effect.need === "ticket") p.wantsTicket = false;
     else if (effect.need) {
       p.need = null;
       p.bubble = null;
     } else p.bought = true;
+    if (empty) return;
     if (upkeep) this.progress.sell(shopKey(pl), effect.coins ?? 0);
+    if (this.progress.soldOut(shopKey(pl), part)) this.bus.emit("shop:soldout", { pl });
     this.bus.emit("use", { p, need: effect.need });
     if (effect.smiles || effect.coins) this.thank(p, effect.smiles ?? 0, effect.coins ?? 0);
   }

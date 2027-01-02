@@ -203,7 +203,7 @@ test("路線が多くて1日が短くても 2〜3回。読み直しても、た�
   g.bus.on("quest:new", () => n++);
   for (let i = 0; i < 400 && !g.progress.dayDone; i++) g.run(0.5);
   assert.ok(n >= 2 && n <= 3, String(n));
-  for (const k of ["clock", "count", "lost"]) g.progress.help(k);
+  g.progress.quests = 3;
   g.progress.trains = 0;
   g.sim.service.begin();
   assert.equal(g.sim.service.plan.length, 0);

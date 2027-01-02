@@ -5,6 +5,8 @@ export const MATH = ["clock", "change", "count", "stock", "family", "seats"];
 export const LIFE = ["lost", "access"]; // どちらの教科でもない、駅のおしごと
 
 /** 教科ごとの topic。国語は、小1の漢字と問題パック。 */
+export const isKokugo = (topic) => topic === "kanji" || topic.startsWith("study:");
+
 export function topicsOf(subject, study) {
   if (subject === "math") return MATH;
   if (subject === "life") return LIFE;

@@ -14,9 +14,9 @@
     { "id": "ticket_gate", "name": "じどうかいさつ", "size": [1, 2], "behavior": "gate", "gate": "ticket", "cost": 120, "effect": { "coins": 2 }, "model": null },
     { "id": "ticket_machine", "shadow": false, "name": "けんばいき", "size": [1, 1], "behavior": "shop", "cost": 80, "effect": { "need": "ticket", "coins": 0, "smiles": 0, "time": 1.4 }, "model": null },
     { "id": "station_exit", "name": "えきの でいりぐち", "size": [2, 1], "behavior": "gate", "gate": "exit", "cost": 0, "floors": [0, 1], "model": null },
-    { "id": "vending_machine", "shadow": false, "name": "じはんき", "size": [1, 1], "behavior": "shop", "cost": 50, "icon": "🥤", "upkeep": 10, "effect": { "need": "thirst", "coins": 20, "smiles": 1, "time": 1.6, "reach": 5 }, "model": null },
-    { "id": "kiosk_shop", "name": "ばいてん", "size": [2, 1], "behavior": "shop", "cost": 200, "icon": "🏪", "upkeep": 30, "effect": { "lure": 0.2, "coins": 20, "smiles": 1, "time": 1.8 }, "model": null },
-    { "id": "soba_shop", "name": "えきそば", "size": [3, 2], "behavior": "shop", "cost": 250, "icon": "🍜", "upkeep": 50, "effect": { "lure": 0.15, "coins": 30, "smiles": 1, "time": 4 }, "model": null },
+    { "id": "vending_machine", "shadow": false, "name": "じはんき", "size": [1, 1], "behavior": "shop", "cost": 50, "icon": "🥤", "upkeep": 10, "stock": 6, "effect": { "need": "thirst", "coins": 20, "smiles": 1, "time": 1.6, "reach": 5 }, "model": null },
+    { "id": "kiosk_shop", "name": "ばいてん", "size": [2, 1], "behavior": "shop", "cost": 200, "icon": "🏪", "upkeep": 30, "stock": 10, "effect": { "lure": 0.2, "coins": 20, "smiles": 1, "time": 1.8 }, "model": null },
+    { "id": "soba_shop", "name": "えきそば", "size": [3, 2], "behavior": "shop", "cost": 250, "icon": "🍜", "upkeep": 50, "stock": 8, "effect": { "lure": 0.15, "coins": 30, "smiles": 1, "time": 4 }, "model": null },
     { "id": "bench_std", "shadow": false, "name": "ベンチ", "size": [2, 1], "behavior": "rest", "cost": 30, "effect": { "need": "rest", "coins": 0, "smiles": 1, "time": 5 }, "model": null },
     { "id": "station_sign", "shadow": false, "name": "えきめいひょう", "size": [1, 1], "behavior": "decor", "cost": 20, "model": null }
   ]

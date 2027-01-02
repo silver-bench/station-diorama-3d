@@ -1,4 +1,4 @@
-import { createQuest, judgeQuest, rewardFor } from "./quests.js";
+import { baseReward, createQuest, judgeQuest } from "./quests.js";
 import { reducedReward, shuffled, topicsOf } from "./topics.js";
 
 /**
@@ -6,12 +6,15 @@ import { reducedReward, shuffled, topicsOf } from "./topics.js";
  * 出る時期は時間ではなく「その日の電車がどこまで進んだか」で決めるので、路線が多くて1日が短くても回数は変わらない。
  */
 export class ServiceSystem {
-  constructor({ passengers, trains, progress, nav, book, study, settings, bus, config, random = Math.random }) {
-    Object.assign(this, { passengers, trains, progress, nav, book, study, settings, bus, random });
+  constructor({ passengers, trains, progress, nav, book, study, settings, log, bus, config, random = Math.random }) {
+    Object.assign(this, { passengers, trains, progress, nav, book, study, settings, log, bus, config, random });
+    /** 2F が使えるか。使えないうちは「2かいに いきたい」と聞かない。Simulation が登録する。 */
+    this.upper = () => true;
+    /** おてほん（チュートリアル）の1問か。きょうの「❗」の数に入れない。 */
+    this.practice = () => false;
     this.weights = config.study.weights;
     this.cfg = config.service;
     this.trainCfg = config.train;
-    this.coins = config.quest.coins;
     this.bags = {}; // 教科ごとの、まだ出していない topic
     this.deck = []; // 教科の順番。割合どおりの枚数をまぜる
     this.deckMode = null;
@@ -24,9 +27,8 @@ export class ServiceSystem {
     this.upcoming = null;
     const [min, max] = this.cfg.perDay;
     const n = min + Math.floor(this.random() * (max - min + 1));
-    const done = Object.values(this.progress.helped).reduce((a, b) => a + b, 0);
     // 1日を n こに分け、それぞれの前半のどこかで出す。さいごの「❗」にも、こたえる時間が残る。
-    this.plan = Array.from({ length: n }, (_, i) => (i + 0.15 + this.random() * 0.45) / n).slice(done);
+    this.plan = Array.from({ length: n }, (_, i) => (i + 0.15 + this.random() * 0.45) / n).slice(this.progress.quests);
   }
 
   /** きょうの電車が、どこまで進んだか（0〜1）。 */
@@ -60,7 +62,7 @@ export class ServiceSystem {
     }
     const first = this.deck[this.deck.length - 1];
     for (const subject of [first, ...Object.keys(this.weights[mode]).filter((s) => s !== first)]) {
-      const all = topicsOf(subject, this.study);
+      const all = topicsOf(subject, this.study).filter((t) => t !== "access" || this.upper());
       let bag = (this.bags[subject] ?? []).filter((t) => all.includes(t));
       if (!bag.some((t) => !this.used.has(t))) bag = shuffled(all, this.random);
       this.bags[subject] = bag;
@@ -112,15 +114,18 @@ export class ServiceSystem {
     if (!p.quest?.data) return { ok: false, hint: "" };
     const quest = p.quest.data, result = judgeQuest(quest, value);
     if (!result.ok) {
-      if (quest.input === "choice") p.quest.misses = (p.quest.misses ?? 0) + 1;
+      if (quest.input !== "coins") p.quest.misses = (p.quest.misses ?? 0) + 1;
+      this.log.miss(quest);
       return result;
     }
-    const reduced = !!p.quest.misses, full = rewardFor(this.coins[quest.kind], quest.level), coins = reduced ? reducedReward(full) : full, { smiles } = this.cfg;
+    const reduced = !!p.quest.misses, full = baseReward(this.config, quest), coins = this.log.pay(reduced ? reducedReward(full) : full);
+    this.log.solve(quest, !reduced);
+    if (!this.practice()) this.progress.quests++;
     this.passengers.endAsk(p);
     this.progress.help(quest.kind);
     const needsElevator = quest.kind === "access" && !this.hasElevator;
     if (needsElevator) this.progress.goal = "elevator";
-    this.passengers.thank(p, smiles, coins);
+    const smiles = this.passengers.thank(p, this.cfg.smiles, coins, "study");
     this.bus.emit("quest:solved", { p, kind: quest.kind });
     return { ok: true, coins, smiles, needsElevator, char: quest.char ?? null, reduced };
   }

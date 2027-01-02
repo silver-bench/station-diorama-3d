@@ -240,14 +240,14 @@ test("LRT が外を走っている間に えらんでも、いなくなってか
 
 test("設定のセーブと引き継ぎ：古いセーブや壊れた値は Lv.1 と「じどう」", () => {
   const a = new Settings(CONFIG), b = new Settings(CONFIG);
-  assert.deepEqual(a.serialize(), { level: 1, lrtTurn: "auto", subject: "kokugo" });
+  assert.deepEqual(a.serialize(), { level: 1, lrtTurn: "auto", subject: "kokugo", quality: "auto" });
   assert.ok(a.setLevel(7) && a.setTurn("back"));
   const save = { version: 2, placements: [], progress: {} };
   b.load(decodeSave(encodeSave({ ...save, settings: a.serialize() })).settings);
-  assert.deepEqual(b.serialize(), { level: 7, lrtTurn: "back", subject: "kokugo" });
+  assert.deepEqual(b.serialize(), { level: 7, lrtTurn: "back", subject: "kokugo", quality: "auto" });
   for (const bad of [decodeSave(encodeSave(save)).settings, null, 5, "x", [], { level: 11, lrtTurn: "up" }, { level: "3", lrtTurn: "toString" }, { level: 0.5, lrtTurn: null, subject: "eigo" }]) {
     b.load(bad);
-    assert.deepEqual(b.serialize(), { level: 1, lrtTurn: "auto", subject: "kokugo" });
+    assert.deepEqual(b.serialize(), { level: 1, lrtTurn: "auto", subject: "kokugo", quality: "auto" });
   }
 });
 

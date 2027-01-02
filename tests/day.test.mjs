@@ -83,8 +83,8 @@ test("同じ日のうちは次の日にならない。日付が変わると次�
   assert.equal(dateKey(at(5)), "2027-01-05");
 });
 
-test("ボーナス：20時より前に おわると 150、20時からは 100。1回だけ", () => {
-  for (const [h, m, bonus] of [[19, 59, 150], [20, 0, 100], [7, 5, 150]]) {
+test("ボーナス：7じ30ぷん までに おわると 200、すぎたら 100。1回だけ", () => {
+  for (const [h, m, bonus] of [[19, 30, 200], [19, 31, 100], [7, 5, 200]]) {
     const d = new Daily(CONFIG);
     d.sync(at(1, 6));
     assert.equal(d.finish(at(1, h, m)).time, `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`);
@@ -118,7 +118,7 @@ test("検証モードの「つぎのひへ」：同じ日付でも次の日に�
   d.sync(at(1));
   d.finish(at(1, 15));
   d.claim("chores");
-  assert.equal(d.nextDay(at(1, 15)).bonus, 150);
+  assert.equal(d.nextDay(at(1, 15)).bonus, 200);
   assert.equal(d.claim("chores"), 30);
   assert.equal(d.sync(at(1, 16)), null);
   assert.ok(d.sync(at(2)));

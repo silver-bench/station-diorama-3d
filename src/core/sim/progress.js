@@ -35,6 +35,8 @@ export class Progress {
     this.helped = emptyHelped(); // きょう たすけた回数
     this.closing = null; // 終電のあとの、お店ごとの収支（shopRows）
     this.rushes = 0; // きょう出た おしごとラッシュの回数
+    this.quests = 0; // きょう たすけた「❗」の数（おてほんの1問は入れない）
+    this.gained = { guest: 0, study: 0 }; // きょう昇進に数えた えがお。上限は config.limits.smiles
   }
 
   load(d) {
@@ -63,14 +65,16 @@ export class Progress {
     }
     this.goal = d.goal === "elevator" ? d.goal : null;
     this.rushes = num(d.rushes, 0);
+    this.quests = num(d.quests, Object.values(this.helped).reduce((a, b) => a + b, 0)); // 古いセーブは、たすけた回数から
+    for (const k of Object.keys(this.gained)) this.gained[k] = num(d.gained?.[k], 0);
     this.rank = this.rankFor(this.smiles);
   }
 
   serialize() {
-    const { smiles, day, trains, dayTrains, served, stats, helped, helpedTotal, closing, goal, rushes } = this;
+    const { smiles, day, trains, dayTrains, served, stats, helped, helpedTotal, closing, goal, rushes, quests, gained } = this;
     // 検証モードの 99999 は保存せず、本当の持ち数を残す。
     const coins = this.testMode ? this.realCoins : this.coins;
-    return { coins, smiles, day, trains, dayTrains, served, stats, rank: this.rankName, sales: [...this.sales], helped, helpedTotal, closing, goal, rushes };
+    return { coins, smiles, day, trains, dayTrains, served, stats, rank: this.rankName, sales: [...this.sales], helped, helpedTotal, closing, goal, rushes, quests, gained };
   }
 
   /** 階級の番号 unlock で解禁されるものを、もう使えるか。検証モードなら全部使える。 */
@@ -91,6 +95,16 @@ export class Progress {
     this.stats.coins += n;
     this.bus.emit("progress");
   }
+
+  /** べんきょうで もらったコイン。夜のドリルでも もらえる。 */
+  earnStudy(n) {
+    if (!n) return;
+    this.adjustCoins(n);
+    this.stats.coins += n;
+  }
+
+  /** 1日の品数（カタログの stock）が売り切れたか。売上の額からわかるので、別には覚えない。 */
+  soldOut(key, part) { return !!part.stock && (this.sales.get(key) ?? 0) >= part.stock * part.effect.coins; }
 
   /** お店で買ってもらった。コインは earn() で別に足す。 */
   sell(key, n) { if (n && !this.dayDone) this.sales.set(key, (this.sales.get(key) ?? 0) + n); }
@@ -127,6 +141,17 @@ export class Progress {
     this.bus.emit("progress");
   }
 
+  /** えがおが増えた。source ごとの1日の上限まで数え、じっさいに増えた数を返す。 */
+  gain(source, n) {
+    const limits = this.config.limits.smiles, add = Math.min(n, Math.max(0, limits[source] - this.gained[source]));
+    if (!add) return 0;
+    this.gained[source] += add;
+    this.addSmiles(add);
+    if (Object.keys(limits).every((k) => this.gained[k] >= limits[k])) this.bus.emit("smiles:full");
+    return add;
+  }
+
+  /** 上限を見ずに増やす（gain() の中と、検証用）。 */
   addSmiles(n) {
     if (!n) return;
     this.smiles += n;

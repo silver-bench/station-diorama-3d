@@ -1,0 +1,30 @@
+{
+  "schema": 2,
+  "id": "g1_counters",
+  "title": "ものの かぞえかた",
+  "icon": "🔢",
+  "subject": "kokugo",
+  "grade": 1,
+  "term": 3,
+  "speaker": "kodomo",
+  "template": "picture_choice",
+  "text": "かぞえかたは どれ？",
+  "hint": "かみのように うすいものは「まい」、ほそながいものは「ほん」、のりものは「だい」と かぞえるよ。",
+  "items": [
+    {"id":"co01","picture":"🚃🚃🚃","answer":"3りょう","wrong":["3まい","3ひき"],"hint":"つながった でんしゃの はこは「りょう」と かぞえるよ。"},
+    {"id":"co02","picture":"🐈🐈","answer":"2ひき","wrong":["2わ","2まい"],"hint":"ねこや いぬのような どうぶつは「ひき」だよ。"},
+    {"id":"co03","picture":"🐦🐦🐦🐦","answer":"4わ","wrong":["4ほん","4まい"],"hint":"とりは「わ」と かぞえるよ。"},
+    {"id":"co04","picture":"🎫🎫🎫🎫","answer":"4まい","wrong":["4ほん","4だい"]},
+    {"id":"co05","picture":"☂️☂️","answer":"2ほん","wrong":["2まい","2ひき"]},
+    {"id":"co06","picture":"🚌🚌","answer":"2だい","wrong":["2ひき","2さつ"]},
+    {"id":"co07","picture":"📕📕📕📕","answer":"4さつ","wrong":["4ほん","4だい"],"hint":"ほんや ノートは「さつ」だよ。"},
+    {"id":"co08","picture":"🧒🧒🧒🧒","answer":"4にん","wrong":["4ひき","4だい"],"hint":"ひとは「にん」と かぞえるよ。"},
+    {"id":"co09","picture":"🍎🍎🍎🍎🍎","answer":"5こ","wrong":["5にん","5だい"]},
+    {"id":"co10","picture":"🐘🐘","answer":"2とう","wrong":["2わ","2まい"],"hint":"ぞうのような おおきな どうぶつは「とう」だよ。","level":[2,10]},
+    {"id":"co11","picture":"✏️✏️","answer":"2ほん","wrong":["2まい","2さつ"]},
+    {"id":"co12","picture":"🍙🍙🍙🍙","answer":"4こ","wrong":["4ひき","4さつ"]},
+    {"id":"co13","picture":"🚕🚕🚕🚕","answer":"4だい","wrong":["4まい","4とう"]},
+    {"id":"co14","picture":"👕👕","answer":"2まい","wrong":["2ほん","2だい"]},
+    {"id":"co15","picture":"👟","answer":"1そく","wrong":["1ひき","1まい"],"hint":"くつは 2つで 1つの くみ。「そく」と かぞえるよ。","level":[2,10]}
+  ]
+}

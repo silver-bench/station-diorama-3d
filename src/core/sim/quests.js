@@ -1,13 +1,14 @@
 // お客さんの困りごと（接客イベント）9種の、問題づくりと正誤の判定。画面にも音にも依存しない。
 //
-// 問題の形: { kind, level, text, input: "choice" | "coins", options?, answer, hint, ...見た目のための値 }
-//   choice … options の番号で答える / coins … 渡した合計金額で答える
+// 問題の形: { kind, level, text, input: "choice" | "coins" | "order", options?, answer, hint, ...見た目のための値 }
+//   choice … options の番号で答える / coins … 渡した合計金額で答える / order … ならべた ことばの配列で答える（answer は、正しい ならべかたの一覧）
 // 文はひらがな・カタカナ・数字だけで書く。例外は kanji の選択肢（小1で習う漢字）。
 // 問題パック（core/study.js）の問題も、同じ形になる。
 //
 // むずかしさは Lv.1〜10。2つずつの段（tier 0〜4）で、問題の形が変わる。同じ段の中では、うしろのレベルのほうが数が大きい。
 
 import { TOPIC } from "../study.js";
+import { isKokugo } from "./topics.js";
 
 export const QUEST_KINDS = ["clock", "change", "kanji", "count", "lost", "access", "stock", "family", "seats"];
 export const COINS = [500, 100, 50, 10];
@@ -42,6 +43,12 @@ function numbers(right, wrongs, unit, random) {
 
 /** 正解したときのコイン。range は [Lv.1, Lv.10] の額（config.js）で、間は 5コイン単位で少しずつ増える。 */
 export const rewardFor = ([low, high], level) => Math.round((low + ((high - low) * (level - 1)) / (MAX_LEVEL - 1)) / 5) * 5;
+
+/** 国語の問題か（漢字と問題パック）。むずかしさで問題があまり変わらない。 */
+export const kokugoQuest = (quest) => isKokugo(quest.topic ?? quest.kind);
+
+/** まちがえずに正解したときの、もとのコイン。国語は config.limits.kokugoLevel のレベルの額まで。 */
+export const baseReward = (config, quest) => rewardFor(config.quest.coins[quest.kind], kokugoQuest(quest) ? Math.min(quest.level, config.limits.kokugoLevel) : quest.level);
 
 // ---- 1. とけい ----
 
@@ -245,7 +252,7 @@ const MAKERS = { clock, change, kanji, count, lost, access, stock, family, seats
 export function createQuest(kind, random = Math.random, level = 1, place = {}) {
   const lv = Math.max(1, Math.min(MAX_LEVEL, Math.round(level) || 1));
   if (kind.startsWith(TOPIC)) {
-    const quest = place.study?.make(kind, random);
+    const quest = place.study?.make(kind, random, lv);
     return quest ? { ...quest, level: lv } : createQuest("kanji", random, lv, place);
   }
   return { kind, level: lv, ...MAKERS[kind](random, lv, place) };
@@ -253,6 +260,7 @@ export function createQuest(kind, random = Math.random, level = 1, place = {}) {
 
 /** 答え合わせ。{ ok, hint } を返す。まちがえても、ヒントを出すだけ。 */
 export function judgeQuest(quest, answer) {
+  if (quest.input === "order") return Array.isArray(answer) && quest.answer.some((a) => a.join("|") === answer.join("|")) ? { ok: true, hint: "" } : { ok: false, hint: quest.hint };
   if (answer === quest.answer) return { ok: true, hint: "" };
   if (quest.input !== "coins") return { ok: false, hint: quest.hint };
   return { ok: false, hint: `${answer < quest.answer ? "もう すこし たりないよ。" : "ちょっと おおいみたい。"}${quest.hint}` };

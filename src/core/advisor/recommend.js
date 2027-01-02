@@ -13,5 +13,6 @@ export function recommend(sim) {
   if (!has((p) => p.behavior === "rest")) return "advise_bench";
   if (!has((p) => p.effect?.lure)) return "advise_shop";
   if (sim.trains.trains.length < 2) return "advise_rail";
+  if (map.openTop() >= 1 && !map.usedTop) return "advise_deck";
   return "advise_good";
 }

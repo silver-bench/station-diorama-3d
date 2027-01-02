@@ -7,19 +7,21 @@ import { NavGraph } from "../world/navGraph.js";
 import { frontCells } from "../world/grid.js";
 import { Outside } from "../world/outside.js";
 import { Town } from "../world/town.js";
+import { DrillSystem } from "./drill.js";
 import { ElevatorSystem } from "./elevators.js";
 import { PassengerSystem } from "./passengers.js";
 import { RushSystem } from "./rush.js";
 import { ServiceSystem } from "./service.js";
+import { StudyLog } from "./studyLog.js";
 import { shopRows } from "./shops.js";
 import { TrafficSystem } from "./traffic.js";
 import { TrainSystem } from "./trains.js";
 
 const MAX_STEP = 0.05;
 
-/** 駅の運営シミュレーション全体。描画にも DOM にも依存しない。fleet（車両）・book（かんじ図鑑）・study（問題パック）・settings・tutorial は省略できる。 */
+/** 駅の運営シミュレーション全体。描画にも DOM にも依存しない。fleet（車両）・book（かんじ図鑑）・study（問題パック）・settings・tutorial・log（べんきょうの きろく）は省略できる。 */
 export class Simulation {
-  constructor({ map, progress, bus, config, random, fleet = new Fleet(null, map.catalog.rails.map((p) => p.id), config.train), book = new KanjiBook(null, config), study = new StudyBook(), settings = new Settings(config), tutorial = new Tutorial(config) }) {
+  constructor({ map, progress, bus, config, random, fleet = new Fleet(null, map.catalog.rails.map((p) => p.id), config.train), book = new KanjiBook(null, config), study = new StudyBook(), settings = new Settings(config), tutorial = new Tutorial(config), log = new StudyLog(config) }) {
     this.map = map;
     this.progress = progress;
     this.bus = bus;
@@ -28,6 +30,7 @@ export class Simulation {
     this.book = book;
     this.settings = settings;
     this.study = study;
+    this.log = log;
     this.tutorial = tutorial;
     // 3F は昇進で開く。検証モードなどで先に作った駅では、作ったところまで使える。
     map.openTop = () => Math.max(map.usedTop, ...config.floors.filter((f) => progress.canUse(f.unlock)).map((f) => f.level));
@@ -45,8 +48,11 @@ export class Simulation {
     this.elevators = new ElevatorSystem(map, config);
     this.passengers = new PassengerSystem({ map, nav: this.nav, outside: this.outside, trains: this.trains, elevators: this.elevators, progress, bus, config, random });
     this.passengers.quiet = () => tutorial.active;
-    this.service = new ServiceSystem({ passengers: this.passengers, trains: this.trains, progress, nav: this.nav, book, study, settings, bus, config, random });
-    this.rush = new RushSystem({ trains: this.trains, progress, book, study, settings, bus, config, random });
+    this.service = new ServiceSystem({ passengers: this.passengers, trains: this.trains, progress, nav: this.nav, book, study, settings, log, bus, config, random });
+    this.rush = new RushSystem({ trains: this.trains, progress, book, study, settings, log, bus, config, random });
+    this.drill = new DrillSystem({ progress, book, study, settings, log, config, random });
+    this.service.upper = () => map.openTop() >= 1;
+    this.service.practice = () => tutorial.active;
     this.rush.quiet = () => tutorial.active;
     this.time = 0;
     bus.on("train:departed", () => { if (!progress.dayDone && !tutorial.active) progress.countTrain(); });
@@ -112,6 +118,7 @@ export class Simulation {
   /** 次の日の朝。 */
   openDay() {
     this.progress.nextDay();
+    this.log.begin();
     this.restart();
   }
 

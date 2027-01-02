@@ -1,0 +1,29 @@
+{
+  "schema": 2,
+  "id": "g1_subject",
+  "title": "だれが どうする",
+  "icon": "🗣️",
+  "subject": "kokugo",
+  "grade": 1,
+  "term": 3,
+  "speaker": "kodomo",
+  "template": "fill_blank",
+  "text": "［ ］に ぴったりの ことばは どれ？",
+  "hint": "「だれが・なにが」と、「どうする・どんなだ」が ぴったり あうのは どれかな？",
+  "items": [
+    {"id":"su01","sentence":"でんしゃが ［ ］。","answer":"はしる","wrong":["あまい","たべる"]},
+    {"id":"su02","sentence":"はなが ［ ］。","answer":"さく","wrong":["はしる","よむ"]},
+    {"id":"su03","sentence":"とりが ［ ］。","answer":"とぶ","wrong":["かく","あつい"]},
+    {"id":"su04","sentence":"おにぎりは ［ ］。","answer":"おいしい","wrong":["とおい","はやい"]},
+    {"id":"su05","sentence":"［ ］ ほえる。","answer":"いぬが","wrong":["つくえが","ほんが"]},
+    {"id":"su06","sentence":"［ ］ ふえを ふく。","answer":"えきいんさんが","wrong":["でんしゃが","かいだんが"]},
+    {"id":"su07","sentence":"えきちょうが てを ［ ］。","answer":"ふる","wrong":["さく","くもる"]},
+    {"id":"su08","sentence":"うめさんは おみせの ［ ］。","answer":"ひとです","wrong":["あついです","はしります"]},
+    {"id":"su09","sentence":"そらが ［ ］。","answer":"あおい","wrong":["たべる","よむ"]},
+    {"id":"su10","sentence":"［ ］ きっぷを きる。","answer":"きりこさんが","wrong":["ベンチが","はなが"]},
+    {"id":"su11","sentence":"ゆきは ［ ］。","answer":"つめたい","wrong":["うるさい","からい"]},
+    {"id":"su12","sentence":"［ ］ えきに つく。","answer":"バスが","wrong":["くもが","そらが"]},
+    {"id":"su13","sentence":"しんかんせんは ［ ］。","answer":"はやい","wrong":["あまい","ねむい"]},
+    {"id":"su14","sentence":"［ ］ ほんを よむ。","answer":"こどもが","wrong":["とけいが","いしが"]}
+  ]
+}

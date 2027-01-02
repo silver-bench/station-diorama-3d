@@ -1,4 +1,5 @@
 {
+  "schema": 2,
   "id": "g1_particles",
   "title": "くっつき ことば",
   "icon": "🔗",
@@ -7,19 +8,24 @@
   "template": "fill_blank",
   "text": "［ ］に はいる ひらがなは どれ？",
   "hint": "くっつきの「は」「を」「へ」は、よみかたと かきかたが ちがうよ。",
+  "speaker": "ume",
+  "term": 3,
   "items": [
-    {"sentence":"えき ［ ］ いこう！","answer":"へ","wrong":["え","を"]},
-    {"sentence":"きっぷ ［ ］ かうよ","answer":"を","wrong":["お","へ"]},
-    {"sentence":"でんしゃ ［ ］ はやい","answer":"は","wrong":["わ","を"]},
-    {"sentence":"ぼく ［ ］ えきちょうです","answer":"は","wrong":["わ","へ"]},
-    {"sentence":"ドア ［ ］ しめます","answer":"を","wrong":["お","へ"]},
-    {"sentence":"おうち ［ ］ かえろう","answer":"へ","wrong":["え","を"]},
-    {"sentence":"これ ［ ］ わたしの かばんです","answer":"は","wrong":["わ","を"]},
-    {"sentence":"かさ ［ ］ わすれないでね","answer":"を","wrong":["お","へ"]},
-    {"sentence":"うえの かい ［ ］ あがろう","answer":"へ","wrong":["え","を"]},
-    {"sentence":"えきべん ［ ］ たべよう","answer":"を","wrong":["お","へ"]},
-    {"sentence":"きょう ［ ］ いい てんきだね","answer":"は","wrong":["わ","を"]},
-    {"sentence":"うみ ［ ］ むかう でんしゃ","answer":"へ","wrong":["え","を"]},
-    {"sentence":"ベルの おと ［ ］ きこう","answer":"を","wrong":["お","へ"]}
+    {"id":"pa01","sentence":"えき ［ ］ いこう！","answer":"へ","wrong":["え","を"]},
+    {"id":"pa02","sentence":"きっぷ ［ ］ かうよ","answer":"を","wrong":["お","へ"]},
+    {"id":"pa03","sentence":"でんしゃ ［ ］ はやい","answer":"は","wrong":["わ","を"]},
+    {"id":"pa04","sentence":"ぼく ［ ］ えきちょうです","answer":"は","wrong":["わ","へ"]},
+    {"id":"pa05","sentence":"ドア ［ ］ しめます","answer":"を","wrong":["お","へ"]},
+    {"id":"pa06","sentence":"おうち ［ ］ かえろう","answer":"へ","wrong":["え","を"]},
+    {"id":"pa07","sentence":"これ ［ ］ わたしの かばんです","answer":"は","wrong":["わ","を"]},
+    {"id":"pa08","sentence":"かさ ［ ］ わすれないでね","answer":"を","wrong":["お","へ"]},
+    {"id":"pa09","sentence":"うえの かい ［ ］ あがろう","answer":"へ","wrong":["え","を"]},
+    {"id":"pa10","sentence":"えきべん ［ ］ たべよう","answer":"を","wrong":["お","へ"]},
+    {"id":"pa11","sentence":"きょう ［ ］ いい てんきだね","answer":"は","wrong":["わ","を"]},
+    {"id":"pa12","sentence":"うみ ［ ］ むかう でんしゃ","answer":"へ","wrong":["え","を"]},
+    {"id":"pa13","sentence":"ベルの おと ［ ］ きこう","answer":"を","wrong":["お","へ"]},
+    {"id":"pa14","sentence":"でんしゃ ［ ］ まちます","answer":"を","wrong":["お","へ"]},
+    {"id":"pa15","sentence":"がっこう ［ ］ いきます","answer":"へ","wrong":["え","を"]},
+    {"id":"pa16","sentence":"わたし ［ ］ いちねんせいです","answer":"は","wrong":["わ","へ"]}
   ]
 }

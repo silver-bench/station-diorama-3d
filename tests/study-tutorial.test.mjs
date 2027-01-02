@@ -18,7 +18,7 @@ import { CONFIG, EventBus, Progress, StationMap, catalog, newBook, newFleet, see
 
 const read = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8"));
 const study = await loadStudyBook(async (path) => read(`../${path.replace("./", "")}`));
-const PACKS = ["g1_katakana", "g1_particles", "g1_opposites", "g1_notices"];
+const PACKS = read("../data/study_packs/index.json").packs;
 
 // ---- 経済 ----
 
@@ -100,7 +100,7 @@ test("「さいしょから」の前のセーブを1つ残し、そのまま読�
 
 // ---- 問題パック ----
 
-test("index.json に書いたパックが全部読めて、ひな形は3種類、どの問題も形がそろっている", () => {
+test("index.json に書いたパックが全部読めて、ひな形は4種類、どの問題も形がそろっている", () => {
   const files = readdirSync(new URL("../data/study_packs/", import.meta.url)).filter((f) => f !== "index.json").map((f) => f.replace(".json", ""));
   assert.deepEqual(files.sort(), [...PACKS].sort());
   assert.deepEqual([...study.packs.keys()], PACKS);
@@ -112,15 +112,22 @@ test("index.json に書いたパックが全部読めて、ひな形は3種類�
   }
 });
 
-test("国語4ジャンル：3択の正解は1つ。文はひらがな・カタカナ・数字だけ", () => {
+test("国語の全ジャンル：正解は1つ（ならべかえは、書いてある順だけ）。文はひらがな・カタカナ・数字だけ", () => {
   for (const pack of PACKS) {
     for (let seed = 1; seed <= 200; seed++) {
       const q = createQuest(`study:${pack}`, seeded(seed), 3, { study, book: newBook() });
-      assert.deepEqual([q.kind, q.pack, q.level, q.options.length], ["study", pack, 3, 3]);
-      assert.equal(new Set(q.options).size, 3);
+      assert.deepEqual([q.kind, q.pack, q.level], ["study", pack, 3]);
+      if (q.input === "order") {
+        assert.doesNotMatch([q.text, q.hint, ...q.words].join(""), /[一-龠a-zA-Z]/);
+        assert.equal(judgeQuest(q, q.words).ok, false, "はじめから正しい順");
+        for (const a of q.answer) assert.equal(judgeQuest(q, a).ok, true);
+        continue;
+      }
+      assert.ok(q.options.length >= 2 && q.options.length <= 4);
+      assert.equal(new Set(q.options).size, q.options.length);
       assert.doesNotMatch([q.text, q.hint, q.sentence, q.question, ...(q.lines ?? []), ...q.options].join(""), /[一-龠a-zA-Z]/);
       assert.equal(judgeQuest(q, q.answer).ok, true);
-      for (let i = 0; i < 3; i++) if (i !== q.answer) assert.ok(!judgeQuest(q, i).ok && judgeQuest(q, i).hint);
+      for (let i = 0; i < q.options.length; i++) if (i !== q.answer) assert.ok(!judgeQuest(q, i).ok && judgeQuest(q, i).hint);
     }
   }
 });
@@ -179,9 +186,9 @@ test("べんきょうの しかた：こくごメインは国語が7〜8割、�
   assert.ok(Math.abs(mix.kokugo - mix.math) < 0.07, JSON.stringify(mix));
 });
 
-test("こくごメインでは、漢字と4ジャンルが全部出る。ラッシュの大部分も国語", () => {
+test("こくごメインでは、漢字と全ジャンルが出る。ラッシュの大部分も国語", () => {
   const sim = school("kokugo", 3), seen = new Set();
-  for (let day = 0; day < 40; day++) {
+  for (let day = 0; day < 120; day++) {
     sim.service.begin();
     for (let i = 0; i < 3; i++) { seen.add(sim.service.nextKind()); sim.service.commit(); }
   }

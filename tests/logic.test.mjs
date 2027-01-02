@@ -83,7 +83,7 @@ test("セーブして読み直すと同じ駅になる。壊れたデータは�
   assert.deepEqual(copy.serialize(), map.serialize());
   const p2 = new Progress(CONFIG, new EventBus());
   p2.load(data.progress);
-  assert.equal(p2.rankName, "じょやく");
+  assert.equal(p2.rankName, "ふく えきちょう");
   mem.set([...mem.keys()][0], "{こわれた");
   assert.equal(store.load(), null);
 });

@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "comment": "絵本「ぼくの ちいさな えきづくり」と同じ登場人物。quests は、接客の種類ごとの話し手。",
+  "characters": [
+    {
+      "id": "player",
+      "name": "みならい えきちょう",
+      "role": "きみ"
+    },
+    {
+      "id": "socho",
+      "name": "そうえきちょう",
+      "role": "せんせい"
+    },
+    {
+      "id": "kiriko",
+      "name": "きりこさん",
+      "role": "えきいん"
+    },
+    {
+      "id": "ume",
+      "name": "うめさん",
+      "role": "ばいてん"
+    },
+    {
+      "id": "tokotoko",
+      "name": "とことこさん",
+      "role": "たびびと"
+    },
+    {
+      "id": "kodomo",
+      "name": "おきゃくさん",
+      "role": "こども"
+    }
+  ],
+  "quests": {
+    "clock": "kiriko",
+    "change": "kiriko",
+    "kanji": "tokotoko",
+    "count": "kiriko",
+    "stock": "ume",
+    "seats": "kiriko"
+  }
+}

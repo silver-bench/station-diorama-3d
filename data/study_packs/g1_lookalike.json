@@ -1,0 +1,29 @@
+{
+  "schema": 2,
+  "id": "g1_lookalike",
+  "title": "にている カタカナ",
+  "icon": "👀",
+  "subject": "kokugo",
+  "grade": 1,
+  "term": 3,
+  "speaker": "tokotoko",
+  "template": "picture_choice",
+  "text": "ただしく かけて いるのは どれ？",
+  "hint": "「シ」と「ツ」、「ソ」と「ン」は、てんの むきが ちがうよ。「シ」「ン」は よこから、「ツ」「ソ」は うえから。",
+  "items": [
+    {"id":"lo01","picture":"👕","answer":"シャツ","wrong":["ツャツ","シャシ"]},
+    {"id":"lo02","picture":"🍞","answer":"パン","wrong":["パソ","パツ"]},
+    {"id":"lo03","picture":"🦁","answer":"ライオン","wrong":["ライオソ","ライオツ"]},
+    {"id":"lo04","picture":"🍋","answer":"レモン","wrong":["レモソ","レモシ"]},
+    {"id":"lo05","picture":"🍈","answer":"メロン","wrong":["メロソ","メロツ"]},
+    {"id":"lo06","picture":"🚿","answer":"シャワー","wrong":["ツャワー","ソャワー"]},
+    {"id":"lo07","picture":"👖","answer":"ズボン","wrong":["ズボソ","ズボシ"]},
+    {"id":"lo08","picture":"🐼","answer":"パンダ","wrong":["パソダ","パシダ"]},
+    {"id":"lo09","picture":"🦓","answer":"シマウマ","wrong":["ツマウマ","ソマウマ"]},
+    {"id":"lo10","picture":"🐧","answer":"ペンギン","wrong":["ペソギソ","ペンギソ"],"level":[2,10]},
+    {"id":"lo11","picture":"🧦","answer":"ソックス","wrong":["ンックス","シックス"],"level":[2,10]},
+    {"id":"lo12","picture":"🍦","answer":"ソフトクリーム","wrong":["ンフトクリーム","ツフトクリーム"],"level":[2,10]},
+    {"id":"lo13","picture":"🥁","answer":"シンバル","wrong":["ツンバル","シソバル"],"level":[3,10],"text":"「たいこ」と いっしょに ならす がっきは どれ？"},
+    {"id":"lo14","picture":"🚢","answer":"エンジン","wrong":["エソジン","エンヅソ"],"level":[3,10],"text":"ふねを うごかす きかいは どれ？"}
+  ]
+}
